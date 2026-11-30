@@ -162,12 +162,26 @@ async function load(note=""){
    render();if(note)status.textContent=note;
  }catch(e){if(ticket===epoch)status.textContent=e.message;}
 }
-function open(){
- if(!client.can("reports:management"))return;view="banking";if(!dlg.open)dlg.showModal();nav.replaceChildren();
- for(const [key,title] of Object.entries(tabs)){const b=btn(title,()=>{view=key;load();});b.dataset.key=key;nav.append(b);}
- nav.append(btn("Tải lại",()=>load()));load();
+function open(initialTab){
+ if(!client.can("reports:management"))return;
+ view=Object.hasOwn(tabs,initialTab)?initialTab:"banking";
+ dlg.dataset.activeTab=view;
+ if(!dlg.open)dlg.showModal();
+ nav.replaceChildren();
+ for(const [key,title] of Object.entries(tabs)){
+  const b=btn(title,()=>{view=key;dlg.dataset.activeTab=view;load();});
+  b.dataset.key=key;
+  b.setAttribute("aria-pressed",String(key===view));
+  nav.append(b);
+ }
+ nav.append(btn("Tải lại",()=>load()));
+ load();
 }
 dlg.querySelector("[data-close]").onclick=()=>dlg.close();dlg.onclose=()=>{epoch++;snap=null;panel.replaceChildren();status.textContent="";};
 client.subscribe(e=>{if(dlg.open && (e?.type==="auth_required"||e?.type==="auth_login"||!client.can("reports:management")))dlg.close();});
-document.querySelector("#btn-controls").onclick=open;window.PMSControlsUI={open};
+const btnControlsBanking=document.querySelector("#btn-controls");
+if(btnControlsBanking)btnControlsBanking.onclick=()=>open("banking");
+const btnControlsStock=document.querySelector("#btn-controls-stock");
+if(btnControlsStock)btnControlsStock.onclick=()=>open("stock");
+window.PMSControlsUI={open};
 })();

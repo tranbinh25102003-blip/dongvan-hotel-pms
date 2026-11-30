@@ -51,6 +51,7 @@
     bookingCoversDate,
     getDormSlotMapForDate,
     getDormOccupiedSlotsInRange,
+    getWaitingHoldsByCell,
     computeMonthlyFinancials,
     computeCalendarFinanceKPIs,
     getVietnamTodayISO,
@@ -503,6 +504,8 @@
     const filteredRooms = getFilteredRooms();
     const filterOn = hasActiveBookingFilters();
     const canWriteBookings = userCan("bookings:write");
+    const depositHolds = (store && typeof store.getDepositHolds === "function") ? (store.getDepositHolds() || []) : [];
+    const waitingHoldsByCell = getWaitingHoldsByCell(depositHolds, state.bookings, state.year, state.month);
     const bodyParts = [];
 
     ROOM_SECTIONS.forEach((section) => {
@@ -521,7 +524,6 @@
               <span>${isCollapsed ? "▸" : "▾"}</span>
               <span>${escapeHtml(sectionTitle)}</span>
             </button>
-            ${section.isDorm && canWriteBookings ? `<button type="button" class="btn-inline-dorm" data-inline-dorm-today="1" title="Mở sơ đồ 8 chỗ Dorm hôm nay để đặt slot ngay trên lịch">+ Đặt slot</button>` : ""}
           </div>
         </td>
         <td colspan="${daysCount}"></td>
@@ -601,10 +603,25 @@
           }
 
           if (bksAll.length === 0) {
-            bodyParts.push(`<td class="${baseCls.concat("is-vacant").join(" ")}" data-room="${room.id}" data-date="${dt.iso}" title="${pasteMode ? `Nhấn để DÁN đặt phòng vào P.${room.name} (${formatDateVN(dt.iso)})` : `Phòng ${room.name} ngày ${formatDateVN(dt.iso)} còn trống — Nhấn để đặt`}">
+            const cellHolds = waitingHoldsByCell.get(`${room.id}|${dt.iso}`) || [];
+            const holdCount = cellHolds.length;
+            const anyConflict = cellHolds.some((x) => x.evalStatus && x.evalStatus.hasConflict);
+            const holdNames = holdCount > 0
+              ? cellHolds.map((x) => x.hold.groupName).slice(0, 4).join(", ") + (holdCount > 4 ? ` (+${holdCount - 4})` : "")
+              : "";
+            const cellTitle = pasteMode
+              ? `Nhấn để DÁN đặt phòng vào P.${room.name} (${formatDateVN(dt.iso)})`
+              : (holdCount > 0
+                ? `Phòng ${room.name} ngày ${formatDateVN(dt.iso)} còn trống • ${holdCount} đoàn chờ cọc: ${holdNames} — Nhấn để xem & chốt cọc`
+                : `Phòng ${room.name} ngày ${formatDateVN(dt.iso)} còn trống — Nhấn để đặt`);
+            const holdBadgeHtml = (!pasteMode && holdCount > 0)
+              ? `<span class="vacant-hold-badge ${anyConflict ? "has-conflict" : ""}">${anyConflict ? "⚠" : "⏳"} ${holdCount} chờ cọc</span>`
+              : "";
+            bodyParts.push(`<td class="${baseCls.concat("is-vacant", holdCount > 0 ? "has-deposit-holds" : "").filter(Boolean).join(" ")}" data-room="${room.id}" data-date="${dt.iso}"${holdCount > 0 ? ` data-hold-count="${holdCount}"` : ""} title="${escapeHtml(cellTitle)}">
               <div class="vacant-inner">
                 <span class="vacant-plus">${pasteMode ? "📋" : "+"}</span>
                 <span class="vacant-label">${pasteMode ? "Dán" : "Trống"}</span>
+                ${holdBadgeHtml}
               </div>
             </td>`);
           } else {
@@ -672,6 +689,9 @@
     renderLegend();
     renderKPIs();
     renderCalendar();
+    if (window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.updateGlobalBadges === "function") {
+      window.PMSDepositHoldsUI.updateGlobalBadges();
+    }
     if (window.PMSFinanceApp && typeof window.PMSFinanceApp.updateSidebarBadges === "function") {
       window.PMSFinanceApp.updateSidebarBadges();
     }
@@ -724,9 +744,13 @@
       if (!td) return;
       hideTooltip();
       const roomId = td.dataset.room, dateISO = td.dataset.date, bookingId = td.dataset.bookingId;
+      const holdCount = Number(td.dataset.holdCount) || 0;
       if (roomId === "DORM") openDormBoard(dateISO);
       else if (bookingId) openBookingModal({ bookingId });
       else if (state.copiedBooking) pasteBookingIntoCell(roomId, dateISO);
+      else if (holdCount > 0 && window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.openForCell === "function") {
+        window.PMSDepositHoldsUI.openForCell(roomId, dateISO);
+      }
       else openBookingModal({ roomId, checkin: dateISO });
     });
 
@@ -2140,6 +2164,7 @@
       $("btn-delete-booking").style.display = "inline-flex";
       $("btn-copy-booking").style.display = "inline-flex";
       $("btn-mark-paid").style.display = getRemaining(existing) > 0 ? "inline-flex" : "none";
+      if ($("btn-booking-to-hold")) $("btn-booking-to-hold").style.display = "none";
     } else {
       state.editingBookingRevision = null;
       state.editingOriginalBooking = null;
@@ -2179,6 +2204,9 @@
       $("btn-delete-booking").style.display = "none";
       $("btn-copy-booking").style.display = "none";
       $("btn-mark-paid").style.display = "none";
+      if ($("btn-booking-to-hold")) {
+        $("btn-booking-to-hold").style.display = (!room.isDorm && userCan("bookings:write")) ? "inline-flex" : "none";
+      }
       if (!prefill && draft) showToast("Đã khôi phục bản nháp chưa lưu của phòng này");
     }
 
@@ -3292,19 +3320,29 @@
   }
 
   function updateHkHeaderBadge() {
-    const pill = $("hk-badge-pill");
-    if (!pill) return;
     const tasks = typeof store.getHousekeepingTasks === "function" ? store.getHousekeepingTasks() : [];
     const issues = typeof store.getMaintenanceIssues === "function" ? store.getMaintenanceIssues() : [];
     const todayTasks = getHousekeepingTasksForDate(tasks, getTodayISO());
     const pendingTasks = todayTasks.filter((t) => t.status !== "cleaned").length;
     const activeIssues = issues.filter((i) => i && i.status !== "resolved").length;
-    const totalPending = pendingTasks + activeIssues;
-    if (totalPending > 0) {
-      pill.textContent = String(totalPending);
-      pill.style.display = "inline-flex";
-    } else {
-      pill.style.display = "none";
+
+    const pill = $("hk-badge-pill");
+    if (pill) {
+      if (pendingTasks > 0) {
+        pill.textContent = String(pendingTasks);
+        pill.style.display = "inline-flex";
+      } else {
+        pill.style.display = "none";
+      }
+    }
+    const issPill = $("hk-issues-badge-pill");
+    if (issPill) {
+      if (activeIssues > 0) {
+        issPill.textContent = String(activeIssues);
+        issPill.style.display = "inline-flex";
+      } else {
+        issPill.style.display = "none";
+      }
     }
   }
 
@@ -3394,7 +3432,10 @@
     let key = "calendar";
     for (const [id, navKey] of NAV_SURFACES) {
       const el = $(id);
-      if (el && el.classList.contains("open")) { key = navKey; break; }
+      if (el && el.classList.contains("open")) {
+        key = id === "hk-workspace" && hkState.activeTab === "issues" ? "room_issues" : navKey;
+        break;
+      }
     }
     setActiveSidebarNav(key);
   }
@@ -3524,7 +3565,12 @@
     if ($("btn-history-rollback-last")) $("btn-history-rollback-last").style.display = canBackup ? "" : "none";
     if ($("btn-backup-rollback-last")) $("btn-backup-rollback-last").style.display = canBackup ? "" : "none";
     if ($("btn-open-hk")) $("btn-open-hk").style.display = role === "housekeeping" ? "none" : "";
+    if ($("btn-open-hk-issues")) $("btn-open-hk-issues").style.display = role === "housekeeping" ? "none" : "";
+    if ($("btn-open-holds")) $("btn-open-holds").style.display = role === "housekeeping" ? "none" : "";
     syncSidebarVisibilityFromConfig(role);
+    if (window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.updateGlobalBadges === "function") {
+      window.PMSDepositHoldsUI.updateGlobalBadges();
+    }
     if (!canBackup && $("backup-restore-modal")) $("backup-restore-modal").classList.remove("open");
     if (!canArRead && $("receivables-modal")) $("receivables-modal").classList.remove("open");
     if (!canArRead && $("monthly-receipts-modal")) $("monthly-receipts-modal").classList.remove("open");
@@ -3536,7 +3582,7 @@
     if (role === "housekeeping") {
       // Strictly lock out calendar, booking modals, PDF, costs, finance, and accounts even if ?view=pc was passed
       delete document.body.dataset.viewMode;
-      ["booking-modal", "dorm-modal", "day-report-modal", "group-report-modal", "history-modal", "backup-restore-modal", "confirm-pdf-modal", "costs-modal", "accounts-modal", "receivables-modal", "shifts-modal", "shift-minutes-modal", "cashbook-modal", "payables-modal", "monthly-receipts-modal"].forEach((id) => {
+      ["booking-modal", "deposit-holds-modal", "dorm-modal", "day-report-modal", "group-report-modal", "history-modal", "backup-restore-modal", "confirm-pdf-modal", "costs-modal", "accounts-modal", "receivables-modal", "shifts-modal", "shift-minutes-modal", "cashbook-modal", "payables-modal", "monthly-receipts-modal"].forEach((id) => {
         if ($(id)) $(id).classList.remove("open");
       });
       if ($("btn-hk-close")) $("btn-hk-close").style.display = "none";
@@ -4402,6 +4448,9 @@
     $("btn-open-dorm-today").addEventListener("click", () => openDormBoard(getTodayISO()));
     $("btn-open-groups").addEventListener("click", openGroupReportModal);
     $("btn-open-hk").addEventListener("click", () => openHousekeepingWorkspace({ tab: "tasks", roomId: "all", dateISO: getTodayISO() }));
+    if ($("btn-open-hk-issues")) {
+      $("btn-open-hk-issues").addEventListener("click", () => openHousekeepingWorkspace({ tab: "issues", roomId: "all", dateISO: getTodayISO() }));
+    }
     $("btn-open-receivables").addEventListener("click", () => {
       if (window.PMSFinanceApp) window.PMSFinanceApp.openReceivables({ asOfDate: state.lastArAsOfDate || getVietnamTodayISO() });
     });
@@ -5532,6 +5581,35 @@
       showToast("Đã khôi phục dữ liệu mẫu");
     };
 
+    if ($("btn-booking-to-hold")) {
+      $("btn-booking-to-hold").addEventListener("click", () => {
+        if (!window.PMSDepositHoldsUI || typeof window.PMSDepositHoldsUI.openCreateForm !== "function") return;
+        const prefill = {
+          roomId: $("field-room") ? $("field-room").value : "",
+          checkin: $("field-checkin") ? $("field-checkin").value : getTodayISO(),
+          checkout: $("field-checkout") ? $("field-checkout").value : "",
+          groupName: $("field-guest-name") ? $("field-guest-name").value.trim() : "",
+          phone: $("field-phone") ? $("field-phone").value.trim() : "",
+          tourName: $("field-tour-name") ? $("field-tour-name").value.trim() : "",
+          bookingCode: $("field-booking-code") ? $("field-booking-code").value.trim() : "",
+          channelKey: state.activeChannelKey || "zalo",
+          guestsPerRoom: Number($("field-guest-count") ? $("field-guest-count").value : 2) || 2,
+          totalAmount: parseVND($("field-total-amount") ? $("field-total-amount").value : 0),
+          depositDeadline: $("field-deposit-due-date") ? $("field-deposit-due-date").value : "",
+          note: $("field-notes") ? $("field-notes").value.trim() : ""
+        };
+        clearDraft();
+        closeModal("booking-modal");
+        window.PMSDepositHoldsUI.openCreateForm(prefill);
+      });
+    }
+
+    window.PMSAppBridge = {
+      openBookingModal,
+      showToast,
+      renderAll
+    };
+
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if ($("photo-lightbox-modal").classList.contains("open")) $("photo-lightbox-modal").classList.remove("open");
@@ -5553,6 +5631,10 @@
         else if ($("cashbook-modal").classList.contains("open")) closeModal("cashbook-modal");
         else if ($("receivables-modal").classList.contains("open")) closeModal("receivables-modal");
         else if ($("costs-modal").classList.contains("open")) closeModal("costs-modal");
+        else if ($("deposit-holds-modal") && $("deposit-holds-modal").classList.contains("open")) {
+          if (window.PMSDepositHoldsUI) window.PMSDepositHoldsUI.closeModal();
+          else closeModal("deposit-holds-modal");
+        }
         else if ($("booking-modal").classList.contains("open")) closeModal("booking-modal");
         else if ($("dorm-modal").classList.contains("open")) {
           if ($("dorm-slot-form").style.display !== "none") { setDormModalMode("board"); renderDormBoard(); }

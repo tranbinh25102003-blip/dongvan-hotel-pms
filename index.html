@@ -42,6 +42,10 @@
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
             <span class="nav-label">Lịch phòng</span>
           </button>
+          <button id="btn-ops24" class="nav-item" type="button" data-nav-key="ops24" title="Điều hành trong ngày — nhận/trả phòng, chuyển phòng, dịch vụ">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+            <span class="nav-label">Điều hành trong ngày</span>
+          </button>
           <button id="btn-open-groups" class="nav-item" type="button" data-nav-key="groups" title="Khách đoàn — tổng tiền &amp; thu gộp theo mã đặt phòng">
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
             <span class="nav-label">Khách đoàn</span>
@@ -51,44 +55,91 @@
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg></span>
             <span class="nav-label">Dorm nội bộ</span>
           </button>
-          <button id="btn-open-hk" class="nav-item" type="button" data-nav-key="housekeeping" title="Buồng phòng, tiến độ dọn, ảnh hoàn tất &amp; sự cố">
-            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg></span>
-            <span class="nav-label">Buồng phòng</span>
-            <span id="hk-badge-pill" class="nav-badge nav-badge-warn" style="display:none;">0</span>
-          </button>
-        </div>
-
-        <div class="nav-group" data-nav-group="finance">
-          <div class="nav-group-label">Tài chính</div>
-          <button id="btn-open-receivables" class="nav-item" type="button" data-nav-key="receivables" title="Thu tiền, công nợ khách lẻ/đoàn &amp; dữ liệu chuyển tiếp cần đối soát">
-            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg></span>
-            <span class="nav-label">Thu tiền &amp; công nợ</span>
-            <span id="ar-badge-pill" class="nav-badge nav-badge-warn" style="display:none;">0</span>
-          </button>
           <button id="btn-open-shifts" class="nav-item" type="button" data-nav-key="cash_shifts" title="Nhận ca, kiểm đếm két tiền mặt tại quầy &amp; bàn giao ca lễ tân">
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></span>
             <span class="nav-label">Giao ca lễ tân</span>
             <span id="shifts-badge-pill" class="nav-badge nav-badge-warn" style="display:none;">0</span>
           </button>
-          <button id="btn-open-cashbook" class="nav-item" type="button" data-nav-key="cashbook" title="Sổ quỹ tiền mặt, tài khoản ngân hàng, chuyển quỹ &amp; đối soát">
-            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
-            <span class="nav-label">Sổ quỹ &amp; đối soát</span>
+        </div>
+
+        <div class="nav-group" data-nav-group="housekeeping_ops">
+          <div class="nav-group-label">Buồng phòng</div>
+          <button id="btn-open-hk" class="nav-item" type="button" data-nav-key="housekeeping" title="Việc dọn phòng, tiến độ dọn &amp; ảnh hoàn tất">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg></span>
+            <span class="nav-label">Việc dọn phòng</span>
+            <span id="hk-badge-pill" class="nav-badge nav-badge-warn" style="display:none;">0</span>
+          </button>
+          <button id="btn-open-hk-issues" class="nav-item" type="button" data-nav-key="room_issues" title="Kiểm phòng, báo cáo &amp; xử lý sự cố phòng">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h20"/><path d="M13 20V4a1 1 0 0 0-1-1H6a2 2 0 0 0-2 2v15"/><circle cx="10" cy="12" r="1"/></svg></span>
+            <span class="nav-label">Kiểm phòng và sự cố</span>
+            <span id="hk-issues-badge-pill" class="nav-badge nav-badge-warn" style="display:none;">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group" data-nav-group="travel_agencies">
+          <div class="nav-group-label">Đại lý tour</div>
+          <button id="btn-ta-contracts" class="nav-item" type="button" data-nav-key="ta_contracts" title="Hồ sơ đại lý &amp; Hợp đồng Lữ hành 2027">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg></span>
+            <span class="nav-label">Hồ sơ và hợp đồng</span>
+          </button>
+          <button id="btn-ta-ar" class="nav-item" type="button" data-nav-key="ta_ar" title="Đối chiếu công nợ, tuổi nợ &amp; lịch cọc theo đại lý tour">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <span class="nav-label">Đối chiếu công nợ theo đại lý</span>
+          </button>
+        </div>
+
+        <div class="nav-group" data-nav-group="ar_ap">
+          <div class="nav-group-label">Thu tiền và công nợ</div>
+          <button id="btn-open-receivables" class="nav-item" type="button" data-nav-key="receivables" title="Thu khách, công nợ phải thu khách lẻ/đoàn &amp; chuyển tiếp">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg></span>
+            <span class="nav-label">Thu khách và phải thu</span>
+            <span id="ar-badge-pill" class="nav-badge nav-badge-warn" style="display:none;">0</span>
+          </button>
+          <button id="btn-folio" class="nav-item" type="button" data-nav-key="folio" title="Bảng kê phòng và đoàn theo từng đêm lưu trú">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
+            <span class="nav-label">Bảng kê phòng và đoàn</span>
           </button>
           <button id="btn-open-payables" class="nav-item" type="button" data-nav-key="payables" title="Hóa đơn nhà cung cấp, công nợ phải trả &amp; liên kết chi phí vận hành">
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg></span>
-            <span class="nav-label">Hóa đơn NCC &amp; công nợ trả</span>
+            <span class="nav-label">Hóa đơn nhà cung cấp và phải trả</span>
             <span id="ap-badge-pill" class="nav-badge nav-badge-warn" style="display:none;">0</span>
           </button>
-          <button id="btn-ta-ar" class="nav-item" type="button" data-nav-key="ta_ar" title="Hợp đồng Lữ hành 2027, lịch cọc &amp; công nợ đại lý tour"><span class="nav-icon" aria-hidden="true">🤝</span><span class="nav-label">Đại lý &amp; công nợ</span></button>
-          <button id="btn-controls" class="nav-item" type="button" data-nav-key="finance_controls"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Đối soát và kho</span></button>
-          <button id="btn-ops24" class="nav-item" type="button" data-nav-key="ops24"><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-label">Điều hành trong ngày</span></button>
-          <button id="btn-folio" class="nav-item" type="button" data-nav-key="folio"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Bảng kê phòng và đoàn</span></button>
-          <button id="btn-day-close" class="nav-item" type="button" data-nav-key="day_close"><span class="nav-icon" aria-hidden="true">✓</span><span class="nav-label">Chốt sổ quỹ ngày</span></button>
-          <button id="btn-open-costs" class="nav-item" type="button" data-nav-key="operating_costs" title="Chi phí vận hành &amp; giá vốn theo tháng">
-            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/><path d="M16 12h5v4h-5a2 2 0 0 1 0-4z"/></svg></span>
-            <span class="nav-label">Chi phí &amp; giá vốn</span>
+        </div>
+
+        <div class="nav-group" data-nav-group="cash_bank">
+          <div class="nav-group-label">Quỹ và ngân hàng</div>
+          <button id="btn-open-cashbook" class="nav-item" type="button" data-nav-key="cashbook" title="Sổ quỹ tiền mặt, tài khoản ngân hàng, chuyển quỹ &amp; đối soát">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+            <span class="nav-label">Sổ quỹ</span>
           </button>
-          <button id="btn-enterprise-report" hidden class="nav-item" type="button" data-nav-key="enterprise_report"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Báo cáo tài chính</span></button>
+          <button id="btn-controls" class="nav-item" type="button" data-nav-key="finance_controls" title="Đối soát ngân hàng và bảng kê OTA hiện có">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/><path d="M16 12h5v4h-5a2 2 0 0 1 0-4z"/></svg></span>
+            <span class="nav-label">Đối soát ngân hàng và bảng kê OTA hiện có</span>
+          </button>
+          <button id="btn-day-close" class="nav-item" type="button" data-nav-key="day_close" title="Chốt sổ quỹ ngày và lưu biên bản đối chiếu cố định">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span>
+            <span class="nav-label">Chốt sổ quỹ ngày</span>
+          </button>
+        </div>
+
+        <div class="nav-group" data-nav-group="inventory_costs">
+          <div class="nav-group-label">Kho và chi phí</div>
+          <button id="btn-controls-stock" class="nav-item" type="button" data-nav-key="inventory_stock" title="Nhập – xuất – tồn kho và kiểm kê vật tư">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span>
+            <span class="nav-label">Nhập – xuất – tồn kho</span>
+          </button>
+          <button id="btn-open-costs" class="nav-item" type="button" data-nav-key="operating_costs" title="Chi phí vận hành và giá vốn theo tháng">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/><path d="M16 12h5v4h-5a2 2 0 0 1 0-4z"/></svg></span>
+            <span class="nav-label">Chi phí vận hành và giá vốn</span>
+          </button>
+        </div>
+
+        <div class="nav-group" data-nav-group="reports">
+          <div class="nav-group-label">Báo cáo</div>
+          <button id="btn-enterprise-report" hidden class="nav-item" type="button" data-nav-key="enterprise_report" title="Báo cáo tài chính theo kỳ">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
+            <span class="nav-label">Báo cáo tài chính</span>
+          </button>
         </div>
 
         <div class="nav-group" data-nav-group="system">
@@ -97,9 +148,9 @@
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></span>
             <span class="nav-label">Lịch sử thao tác</span>
           </button>
-          <button id="btn-open-backup-restore" class="nav-item" type="button" data-nav-key="backup_restore" title="Sao lưu &amp; khôi phục dữ liệu JSON">
+          <button id="btn-open-backup-restore" class="nav-item" type="button" data-nav-key="backup_restore" title="Sao lưu và khôi phục dữ liệu JSON">
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></span>
-            <span class="nav-label">Sao lưu &amp; khôi phục</span>
+            <span class="nav-label">Sao lưu và khôi phục</span>
           </button>
           <button id="btn-open-accounts" class="nav-item" type="button" data-nav-key="accounts" title="Quản trị tài khoản &amp; phân quyền (chỉ Tổng quản lý)" style="display:none;">
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
@@ -158,6 +209,11 @@
               </button>
             </div>
           </div>
+
+          <button id="btn-open-holds" class="btn btn-sm btn-holds-trigger" type="button" title="Quản lý danh sách đoàn chờ cọc trên các phòng trống">
+            <span>⏳ Chờ cọc</span>
+            <span id="holds-count-pill" class="holds-count-pill" style="display:none;">0</span>
+          </button>
 
           <button id="btn-new-booking" class="btn btn-primary btn-cta-booking" type="button">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -558,11 +614,130 @@
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button id="btn-delete-booking" class="btn btn-danger" type="button" style="display: none;">Xóa đặt phòng</button>
           <button id="btn-copy-booking" class="btn btn-sm" type="button" style="display: none;" title="Sao chép ô đặt phòng này để dán nhanh sang phòng/ngày khác">📋 Sao chép</button>
+          <button id="btn-booking-to-hold" class="btn btn-sm btn-holds-secondary" type="button" style="display: none;" title="Lưu đoàn này vào danh sách chờ cọc trên ô phòng trống (chưa khóa phòng)">⏳ Lưu chờ cọc</button>
         </div>
         <div class="modal-footer-right">
           <button id="btn-mark-paid" class="btn btn-success" type="button" style="display: none;">✓ Đã thu đủ</button>
           <button id="btn-cancel-modal" class="btn" type="button">Hủy</button>
           <button id="btn-save-booking" class="btn btn-primary" type="submit" form="booking-form">Lưu thông tin</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DEPOSIT WAITLIST HOLDS MODAL (Nhiều đoàn chờ cọc trên ô ngày trống + 1-click chốt cọc) -->
+  <div id="deposit-holds-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="holds-modal-title">
+    <div class="modal-card wide holds-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="holds-modal-title" class="modal-title">Danh sách đoàn chờ cọc</h2>
+          <div id="holds-modal-subtitle" class="modal-subtitle">Nhiều đoàn có thể cùng chờ 1 phòng trống. Ấn Chọn chốt cọc khi có đoàn xác nhận cọc.</div>
+        </div>
+        <button id="btn-close-holds" class="btn btn-icon" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="modal-body holds-modal-body">
+        <div id="holds-modal-alert" class="holds-alert" role="alert" aria-live="polite"></div>
+
+        <!-- Board View -->
+        <div id="holds-board-view">
+          <div class="holds-toolbar">
+            <div class="holds-tabs" role="tablist">
+              <button id="holds-tab-cell" class="holds-tab" type="button" role="tab" style="display:none;">Ô đang xem</button>
+              <button id="holds-tab-waiting" class="holds-tab active" type="button" role="tab">Tất cả chờ cọc (0)</button>
+              <button id="holds-tab-conflict" class="holds-tab" type="button" role="tab">⚠️ Trùng phòng (0)</button>
+              <button id="holds-tab-promoted" class="holds-tab" type="button" role="tab">Đã chốt (0)</button>
+            </div>
+            <div class="holds-toolbar-actions">
+              <button id="btn-holds-book-direct" class="btn btn-sm" type="button" style="display:none;">+ Đặt phòng chính thức</button>
+              <button id="btn-holds-add-new" class="btn btn-primary btn-sm" type="button">+ Thêm đoàn chờ cọc</button>
+            </div>
+          </div>
+
+          <div id="holds-list-container" class="holds-list"></div>
+        </div>
+
+        <!-- Create / Edit / Reassign Form View -->
+        <div id="holds-form-view" style="display:none;">
+          <form id="holds-form" class="holds-form" novalidate>
+            <div class="form-grid">
+              <div class="field">
+                <label for="hold-field-group-name">Tên đoàn / Tên khách chờ cọc *</label>
+                <input id="hold-field-group-name" class="input" type="text" maxlength="120" required placeholder="VD: Đoàn Saigon Tourist - Anh Hùng" />
+              </div>
+              <div class="field">
+                <label for="hold-field-phone">Số điện thoại liên hệ</label>
+                <input id="hold-field-phone" class="input" type="tel" maxlength="40" placeholder="VD: 0912 345 678" />
+              </div>
+              <div class="field">
+                <label for="hold-field-tour">Công ty tour / Đại lý</label>
+                <input id="hold-field-tour" class="input" type="text" maxlength="120" placeholder="VD: Vietravel, Ha Giang Loop..." />
+              </div>
+              <div class="field">
+                <label for="hold-field-contact">Người đại diện / Sale phụ trách</label>
+                <input id="hold-field-contact" class="input" type="text" maxlength="100" placeholder="VD: Chị Lan (Sale)" />
+              </div>
+              <div class="field">
+                <label for="hold-field-channel">Nguồn / Kênh hỏi phòng</label>
+                <select id="hold-field-channel" class="select">
+                  <option value="zalo">Zalo</option>
+                  <option value="tour">Gmail</option>
+                  <option value="walkin">Khách lẻ</option>
+                  <option value="booking">Booking.com</option>
+                  <option value="agoda">Agoda</option>
+                  <option value="airbnb">Airbnb</option>
+                  <option value="other">Nền tảng khác</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="hold-field-code">Mã đoàn dự kiến (nếu có)</label>
+                <input id="hold-field-code" class="input" type="text" maxlength="40" placeholder="Để trống sẽ tự tạo khi chốt nhiều phòng" />
+              </div>
+              <div class="field">
+                <label for="hold-field-checkin">Ngày nhận phòng *</label>
+                <input id="hold-field-checkin" class="input" type="date" required />
+              </div>
+              <div class="field">
+                <label for="hold-field-checkout">Ngày trả phòng *</label>
+                <input id="hold-field-checkout" class="input" type="date" required />
+              </div>
+              <div class="field">
+                <label for="hold-field-guests">Số khách / phòng</label>
+                <input id="hold-field-guests" class="input" type="number" min="1" max="10" value="2" />
+              </div>
+              <div class="field">
+                <label for="hold-field-total">Tổng tiền dự kiến cả đoàn (VNĐ)</label>
+                <input id="hold-field-total" class="input" type="text" inputmode="numeric" placeholder="VD: 3.600.000 (tự chia đều theo số phòng)" />
+              </div>
+              <div class="field">
+                <label for="hold-field-deadline">Hạn hẹn chốt cọc</label>
+                <input id="hold-field-deadline" class="input" type="date" />
+              </div>
+              <div class="field">
+                <label for="hold-field-note">Ghi chú đoàn chờ cọc</label>
+                <input id="hold-field-note" class="input" type="text" maxlength="600" placeholder="VD: Hẹn chuyển cọc 50% trước 17h hôm nay, ưu tiên tầng thấp..." />
+              </div>
+            </div>
+
+            <div class="holds-picker-section">
+              <div class="holds-picker-header">
+                <span class="holds-picker-title">Chọn các phòng trống đoàn muốn giữ (có thể chọn nhiều phòng hoặc chọn trùng phòng với đoàn chờ khác) *</span>
+                <div class="holds-picker-legend">
+                  <span class="hpl-dot is-free"></span> Trống
+                  <span class="hpl-dot is-competing"></span> Đang có đoàn khác chờ
+                  <span class="hpl-dot is-selected"></span> Đang chọn
+                  <span class="hpl-dot is-occupied"></span> Đã có khách
+                </div>
+              </div>
+              <div id="holds-room-picker" class="holds-room-picker"></div>
+              <div id="holds-form-selection-summary" class="holds-selection-summary"></div>
+            </div>
+
+            <div class="holds-form-footer">
+              <button id="btn-holds-back" class="btn" type="button">← Quay lại danh sách</button>
+              <button id="btn-holds-save" class="btn btn-primary" type="submit">Lưu đoàn chờ cọc</button>
+            </div>
+          </form>
         </div>
       </div>
     </div>
@@ -1834,6 +2009,7 @@
   <script src="pms-supabase.js"></script>
   <script src="pms-client.js"></script>
   <script src="app.js"></script>
+  <script src="deposit-holds-ui.js"></script>
   <script src="finance-ui.js"></script>
   <script src="mobile.js"></script>
   <script src="enterprise-report.js"></script>

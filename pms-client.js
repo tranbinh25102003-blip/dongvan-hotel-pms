@@ -64,6 +64,7 @@
 
     let stateCache = {
       bookings: [],
+      depositHolds: [],
       auditLogs: [],
       autoBackups: [],
       hasRollbackBackup: false,
@@ -164,6 +165,7 @@
     function getSnapshot() {
       return {
         bookings: stateCache.bookings,
+        depositHolds: getCurrentRole() === "housekeeping" ? [] : stateCache.depositHolds,
         auditLogs: stateCache.auditLogs,
         autoBackups: stateCache.autoBackups,
         hasRollbackBackup: stateCache.hasRollbackBackup,
@@ -262,6 +264,9 @@
       if (!allowReset && incomingVer !== null && incomingVer < storeVersion) return;
 
       stateCache.bookings = data.bookings;
+      if (Array.isArray(data.depositHolds)) {
+        stateCache.depositHolds = getCurrentRole() === "housekeeping" ? [] : Core.sanitizeDepositHoldsList(data.depositHolds);
+      }
       if (Array.isArray(data.auditLogs)) stateCache.auditLogs = data.auditLogs;
       if (Array.isArray(data.autoBackups)) stateCache.autoBackups = data.autoBackups;
       if (typeof data.hasRollbackBackup === "boolean") stateCache.hasRollbackBackup = data.hasRollbackBackup;
@@ -359,6 +364,9 @@
     function syncFromLocalCache(type = "state") {
       if (!localStore) return;
       stateCache.bookings = localStore.getBookings();
+      if (typeof localStore.getDepositHolds === "function") {
+        stateCache.depositHolds = localStore.getDepositHolds();
+      }
       stateCache.auditLogs = localStore.getAuditLogs();
       stateCache.autoBackups = localStore.getAutoBackups();
       stateCache.hasRollbackBackup = localStore.hasRollbackBackup();
@@ -641,7 +649,7 @@
       // Standalone local-file-only cross-tab storage sync
       root.addEventListener("storage", (e) => {
         if (mode !== "local" || !localStore) return;
-        if (e.key === Core.STORAGE_KEY || e.key === Core.BACKUP_KEY || e.key === Core.AUTOBACKUP_KEY) {
+        if (e.key === Core.STORAGE_KEY || e.key === Core.BACKUP_KEY || e.key === Core.AUTOBACKUP_KEY || e.key === Core.DEPOSIT_HOLDS_KEY) {
           localStore.refreshLatest();
           syncFromLocalCache("remote_change");
         }
@@ -768,6 +776,7 @@
       try { await fetchJson("/api/auth/logout", { method: "POST", body: {}, timeoutMs: 6000 }); } catch {}
       stateCache = {
         bookings: [],
+        depositHolds: [],
         auditLogs: [],
         autoBackups: [],
         hasRollbackBackup: false,
@@ -817,9 +826,9 @@
         if (res.data.ok) {
           connectionStatus = "connected";
           await pullLatestFromServer({ type: "local_commit", force: true });
-          return { ...res.data, bookings: stateCache.bookings, financeState: stateCache.financeState, operatingCosts: stateCache.operatingCosts };
+          return { ...res.data, bookings: stateCache.bookings, depositHolds: stateCache.depositHolds, financeState: stateCache.financeState, operatingCosts: stateCache.operatingCosts };
         }
-        if (res.data.code === "CONFLICT_STALE_EDIT" || res.data.code === "CONFLICT_OVERBOOKING") {
+        if (res.data.code === "CONFLICT_STALE_EDIT" || res.data.code === "CONFLICT_OVERBOOKING" || res.data.code === "HOLD_CONFLICT") {
           await pullLatestFromServer({ type: "conflict_refresh" });
         }
         return res.data;
@@ -855,6 +864,45 @@
         });
       }
       const res = await Core.runWithCrossTabLock(() => localStore.deleteBooking(bookingId, opts));
+      if (res.ok) syncFromLocalCache("local_commit");
+      return res;
+    }
+
+    async function saveDepositHold(payload, opts = {}) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền tạo/sửa đoàn chờ cọc." };
+      }
+      if (mode === "server") {
+        return serverMutate("/api/holds", "POST", { hold: payload });
+      }
+      const actorName = (authState.user && authState.user.staffName) || opts.actorName || "";
+      const res = await Core.runWithCrossTabLock(() => localStore.saveDepositHold(payload, { ...opts, actorName }));
+      if (res.ok) syncFromLocalCache("local_commit");
+      return res;
+    }
+
+    async function deleteDepositHold(holdId, opts = {}) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền hủy đoàn chờ cọc." };
+      }
+      if (mode === "server") {
+        return serverMutate(`/api/holds/${encodeURIComponent(holdId)}`, "DELETE", {});
+      }
+      const actorName = (authState.user && authState.user.staffName) || opts.actorName || "";
+      const res = await Core.runWithCrossTabLock(() => localStore.deleteDepositHold(holdId, { ...opts, actorName }));
+      if (res.ok) syncFromLocalCache("local_commit");
+      return res;
+    }
+
+    async function promoteDepositHold(holdId, opts = {}) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền chốt cọc thành phòng." };
+      }
+      if (mode === "server") {
+        return serverMutate(`/api/holds/${encodeURIComponent(holdId)}/promote`, "POST", {});
+      }
+      const actorName = (authState.user && authState.user.staffName) || opts.actorName || "";
+      const res = await Core.runWithCrossTabLock(() => localStore.promoteDepositHold(holdId, { ...opts, actorName }));
       if (res.ok) syncFromLocalCache("local_commit");
       return res;
     }
@@ -898,6 +946,7 @@
       const backup = Core.buildUnifiedBackupPayload(
         {
           bookings: stateCache.bookings,
+          depositHolds: stateCache.depositHolds,
           operatingCosts: stateCache.operatingCosts,
           financeState: stateCache.financeState,
           enterpriseGlState: stateCache.enterpriseGlState,
@@ -2523,6 +2572,7 @@
       getStatus,
       getSnapshot,
       getBookings: () => stateCache.bookings,
+      getDepositHolds: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.depositHolds),
       getAuditLogs: () => stateCache.auditLogs,
       getAutoBackups: () => stateCache.autoBackups,
       hasRollbackBackup: () => stateCache.hasRollbackBackup,
@@ -2577,6 +2627,9 @@
       pullLatest: () => pullLatestFromServer({ type: "manual_refresh" }),
       saveBooking,
       deleteBooking,
+      saveDepositHold,
+      deleteDepositHold,
+      promoteDepositHold,
       inspectImportPreview,
       exportUnifiedBackup,
       restoreFromImport,

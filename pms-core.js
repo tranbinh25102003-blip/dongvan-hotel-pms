@@ -26,6 +26,7 @@
   const HOUSEKEEPING_KEY = "ks_pms_housekeeping_v1";
   const ISSUES_KEY = "ks_pms_issues_v1";
   const ACCOUNTS_KEY = "ks_pms_accounts_v1";
+  const DEPOSIT_HOLDS_KEY = "ks_pms_deposit_holds_v1";
   const MAX_AUDIT_ENTRIES = 300;
   const MAX_AUTOBACKUPS = 30;
   const MAX_AMOUNT_VND = 10000000000; // 10 billion VND safety cap
@@ -3009,27 +3010,53 @@
       key: "reception",
       label: "Lễ tân",
       items: Object.freeze([
-        Object.freeze({key:"ops24",label:"Điều hành trong ngày",id:"btn-ops24",icon:"calendar",permission:"bookings:read",implemented:true}),
         Object.freeze({ key: "calendar", label: "Lịch phòng", id: "btn-nav-calendar", icon: "calendar", permission: "bookings:read", implemented: true }),
+        Object.freeze({ key: "ops24", label: "Điều hành trong ngày", id: "btn-ops24", icon: "clock", permission: "bookings:read", implemented: true }),
         Object.freeze({ key: "groups", label: "Khách đoàn", id: "btn-open-groups", badgeId: "groups-count-pill", icon: "users", permission: "bookings:read", implemented: true }),
         Object.freeze({ key: "dorm", label: "Dorm nội bộ", id: "btn-open-dorm-today", icon: "bed", permission: "bookings:read", implemented: true }),
-        Object.freeze({ key: "housekeeping", label: "Buồng phòng", id: "btn-open-hk", badgeId: "hk-badge-pill", icon: "sparkles", permission: "housekeeping:read", excludeRoles: Object.freeze(["housekeeping"]), implemented: true })
+        Object.freeze({ key: "cash_shifts", label: "Giao ca lễ tân", id: "btn-open-shifts", badgeId: "shifts-badge-pill", icon: "handover", permission: "finance:shift_read", implemented: true })
       ])
     }),
     Object.freeze({
-      key: "finance",
-      label: "Tài chính",
+      key: "housekeeping_ops",
+      label: "Buồng phòng",
       items: Object.freeze([
-        Object.freeze({ key: "receivables", label: "Thu tiền & công nợ", id: "btn-open-receivables", badgeId: "ar-badge-pill", icon: "receipt", permission: "finance:ar_read", implemented: true }),
-        Object.freeze({ key: "cash_shifts", label: "Giao ca lễ tân", id: "btn-open-shifts", badgeId: "shifts-badge-pill", icon: "handover", permission: "finance:shift_read", implemented: true }),
-        Object.freeze({ key: "cashbook", label: "Sổ quỹ & đối soát", id: "btn-open-cashbook", icon: "book", permission: "finance:cashbook_read", implemented: true }),
-        Object.freeze({ key: "payables", label: "Hóa đơn NCC & công nợ trả", id: "btn-open-payables", badgeId: "ap-badge-pill", icon: "file_text", permission: "finance:payables_read", implemented: true }),
-        Object.freeze({ key: "ta_ar", label: "Đại lý & công nợ", id: "btn-ta-ar", icon: "users", permission: "reports:management", implemented: true }),
-        Object.freeze({key:"finance_controls",label:"Đối soát và kho",id:"btn-controls",icon:"wallet",permission:"reports:management",implemented:true}),
-        Object.freeze({key:"folio",label:"Bảng kê phòng và đoàn",id:"btn-folio",icon:"receipt",permission:"finance:ar_read",implemented:true}),
-        Object.freeze({key:"day_close",label:"Chốt sổ quỹ ngày",id:"btn-day-close",icon:"wallet",permission:"reports:management",implemented:true}),
-        Object.freeze({ key: "enterprise_report", label: "Báo cáo tài chính", id: "btn-enterprise-report", icon: "chart", permission: "reports:management", implemented: true }),
-        Object.freeze({ key: "operating_costs", label: "Chi phí & giá vốn", id: "btn-open-costs", icon: "wallet", permission: "costs:read", implemented: true })
+        Object.freeze({ key: "housekeeping", label: "Việc dọn phòng", id: "btn-open-hk", badgeId: "hk-badge-pill", icon: "sparkles", permission: "housekeeping:read", excludeRoles: Object.freeze(["housekeeping"]), implemented: true }),
+        Object.freeze({ key: "room_issues", label: "Kiểm phòng và sự cố", id: "btn-open-hk-issues", badgeId: "hk-issues-badge-pill", icon: "door", permission: "issues:read", excludeRoles: Object.freeze(["housekeeping"]), implemented: true })
+      ])
+    }),
+    Object.freeze({
+      key: "travel_agencies",
+      label: "Đại lý tour",
+      items: Object.freeze([
+        Object.freeze({ key: "ta_contracts", label: "Hồ sơ và hợp đồng", id: "btn-ta-contracts", icon: "file_text", permission: "reports:management", implemented: true }),
+        Object.freeze({ key: "ta_ar", label: "Đối chiếu công nợ theo đại lý", id: "btn-ta-ar", icon: "users", permission: "reports:management", implemented: true })
+      ])
+    }),
+    Object.freeze({
+      key: "ar_ap",
+      label: "Thu tiền và công nợ",
+      items: Object.freeze([
+        Object.freeze({ key: "receivables", label: "Thu khách và phải thu", id: "btn-open-receivables", badgeId: "ar-badge-pill", icon: "receipt", permission: "finance:ar_read", implemented: true }),
+        Object.freeze({ key: "folio", label: "Bảng kê phòng và đoàn", id: "btn-folio", icon: "file_text", permission: "finance:ar_read", implemented: true }),
+        Object.freeze({ key: "payables", label: "Hóa đơn nhà cung cấp và phải trả", id: "btn-open-payables", badgeId: "ap-badge-pill", icon: "file_text", permission: "finance:payables_read", implemented: true })
+      ])
+    }),
+    Object.freeze({
+      key: "cash_bank",
+      label: "Quỹ và ngân hàng",
+      items: Object.freeze([
+        Object.freeze({ key: "cashbook", label: "Sổ quỹ", id: "btn-open-cashbook", icon: "book", permission: "finance:cashbook_read", implemented: true }),
+        Object.freeze({ key: "finance_controls", label: "Đối soát ngân hàng và bảng kê OTA hiện có", id: "btn-controls", icon: "wallet", permission: "reports:management", implemented: true }),
+        Object.freeze({ key: "day_close", label: "Chốt sổ quỹ ngày", id: "btn-day-close", icon: "target", permission: "reports:management", implemented: true })
+      ])
+    }),
+    Object.freeze({
+      key: "inventory_costs",
+      label: "Kho và chi phí",
+      items: Object.freeze([
+        Object.freeze({ key: "inventory_stock", label: "Nhập – xuất – tồn kho", id: "btn-controls-stock", icon: "bag", permission: "reports:management", implemented: true }),
+        Object.freeze({ key: "operating_costs", label: "Chi phí vận hành và giá vốn", id: "btn-open-costs", icon: "wallet", permission: "costs:read", implemented: true })
       ])
     }),
     Object.freeze({
@@ -3051,6 +3078,7 @@
       key: "reports",
       label: "Báo cáo",
       items: Object.freeze([
+        Object.freeze({ key: "enterprise_report", label: "Báo cáo tài chính", id: "btn-enterprise-report", icon: "chart", permission: "reports:management", implemented: true }),
         Object.freeze({ key: "occupancy_report", label: "Công suất phòng", id: "btn-nav-occ-report", icon: "chart", permission: "reports:management", implemented: false }),
         Object.freeze({ key: "pnl_report", label: "Doanh thu & lãi/lỗ", id: "btn-nav-pnl-report", icon: "trending", permission: "reports:management", implemented: false }),
         Object.freeze({ key: "budget_forecast", label: "Dự toán", id: "btn-nav-budget", icon: "target", permission: "reports:management", implemented: false })
@@ -3061,7 +3089,7 @@
       label: "Hệ thống",
       items: Object.freeze([
         Object.freeze({ key: "history", label: "Lịch sử thao tác", id: "btn-open-history", icon: "history", permission: "bookings:read", implemented: true }),
-        Object.freeze({ key: "backup_restore", label: "Sao lưu & khôi phục", id: "btn-open-backup-restore", icon: "database", permission: "admin:backup", implemented: true }),
+        Object.freeze({ key: "backup_restore", label: "Sao lưu và khôi phục", id: "btn-open-backup-restore", icon: "database", permission: "admin:backup", implemented: true }),
         Object.freeze({ key: "accounts", label: "Quản trị tài khoản", id: "btn-open-accounts", icon: "shield", permission: "accounts:manage", implemented: true })
       ])
     })
@@ -3318,6 +3346,246 @@
       map[r.id] = computeRoomOperationalStatus(r.id, tasks, issues, dateISO);
     }
     return map;
+  }
+
+  /* -------------------- Deposit Waitlist Holds Engine (Chờ cọc nhiều đoàn) -------------------- */
+
+  const DEPOSIT_HOLD_STATUSES = Object.freeze(["waiting", "promoted", "cancelled"]);
+  const ROOM_ORDER_INDEX = Object.freeze(Object.fromEntries(ROOMS.map((r, idx) => [r.id, idx])));
+
+  function sanitizeDepositHold(raw) {
+    if (!raw || typeof raw !== "object") {
+      return { ok: false, error: "Dữ liệu đoàn chờ cọc không hợp lệ." };
+    }
+    const clean = stripDangerousKeys(raw);
+    const groupName = sanitizeText(clean.groupName || clean.guestName, 120);
+    if (!groupName) {
+      return { ok: false, error: "Vui lòng nhập tên đoàn hoặc tên khách chờ cọc." };
+    }
+
+    const rawRooms = Array.isArray(clean.roomIds)
+      ? clean.roomIds
+      : (clean.roomId ? [clean.roomId] : []);
+    const seenRooms = new Set();
+    const roomIds = [];
+    for (const r of rawRooms) {
+      const rid = String(r || "").trim();
+      const roomObj = ROOM_BY_ID[rid];
+      if (!roomObj || roomObj.isDorm) continue;
+      if (!seenRooms.has(rid)) {
+        seenRooms.add(rid);
+        roomIds.push(rid);
+      }
+    }
+    roomIds.sort((a, b) => (ROOM_ORDER_INDEX[a] ?? 999) - (ROOM_ORDER_INDEX[b] ?? 999));
+    if (roomIds.length === 0) {
+      return { ok: false, error: "Vui lòng chọn ít nhất 1 phòng ngủ (không áp dụng cho Dorm nội bộ)." };
+    }
+
+    const checkin = String(clean.checkin || "").trim();
+    const checkout = String(clean.checkout || "").trim();
+    if (!isValidISODate(checkin) || !isValidISODate(checkout)) {
+      return { ok: false, error: "Ngày nhận phòng và ngày trả phòng phải đúng định dạng hợp lệ." };
+    }
+    const nights = diffNights(checkin, checkout);
+    if (nights < 1) {
+      return { ok: false, error: "Ngày trả phòng phải sau ngày nhận phòng ít nhất 1 đêm." };
+    }
+    if (nights > MAX_NIGHTS) {
+      return { ok: false, error: `Số đêm lưu trú tối đa là ${MAX_NIGHTS} đêm.` };
+    }
+
+    const rawChannel = sanitizeText(clean.channelKey, 20).toLowerCase();
+    const rawSource = sanitizeText(clean.sourceName, 60);
+    const channelKey = VALID_CHANNEL_KEYS.has(rawChannel)
+      ? rawChannel
+      : (rawSource ? detectChannelKey(rawSource) : "zalo");
+    const chObj = CHANNELS.find((c) => c.key === channelKey) || CHANNELS.find((c) => c.key === "zalo");
+    const sourceName = rawSource || (chObj ? chObj.label : "Zalo");
+
+    const rawGuests = Number(clean.guestsPerRoom);
+    const guestsPerRoom = Number.isFinite(rawGuests) ? Math.max(1, Math.min(10, Math.round(rawGuests))) : 2;
+    const totalAmount = Math.min(MAX_AMOUNT_VND, Math.max(0, parseVND(clean.totalAmount)));
+    const depositDeadlineRaw = String(clean.depositDeadline || "").trim();
+    const depositDeadline = isValidISODate(depositDeadlineRaw) ? depositDeadlineRaw : "";
+
+    const rawStatus = String(clean.status || "waiting").trim().toLowerCase();
+    const status = DEPOSIT_HOLD_STATUSES.includes(rawStatus) ? rawStatus : "waiting";
+
+    const nowIso = new Date().toISOString();
+    const id = sanitizeText(clean.id, 80) || `hold_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const promotedBookingIds = Array.isArray(clean.promotedBookingIds)
+      ? clean.promotedBookingIds.map((x) => sanitizeText(x, 80)).filter(Boolean)
+      : [];
+
+    return {
+      ok: true,
+      hold: {
+        id,
+        groupName,
+        tourName: sanitizeText(clean.tourName, 120),
+        bookingCode: sanitizeText(clean.bookingCode, 40),
+        contactName: sanitizeText(clean.contactName, 100),
+        phone: sanitizeText(clean.phone, 40),
+        channelKey,
+        sourceName,
+        roomIds,
+        checkin,
+        checkout,
+        guestsPerRoom,
+        totalAmount,
+        depositDeadline,
+        note: sanitizeText(clean.note, 600),
+        status,
+        promotedAt: status === "promoted" ? sanitizeText(clean.promotedAt, 40) : "",
+        promotedBy: status === "promoted" ? sanitizeText(clean.promotedBy, 60) : "",
+        promotedBookingIds: status === "promoted" ? promotedBookingIds : [],
+        createdAt: sanitizeText(clean.createdAt, 40) || nowIso,
+        createdBy: sanitizeText(clean.createdBy, 60),
+        updatedAt: sanitizeText(clean.updatedAt, 40) || nowIso
+      }
+    };
+  }
+
+  function sanitizeDepositHoldsList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const byId = new Map();
+    for (let i = 0; i < rawList.length; i++) {
+      const res = sanitizeDepositHold(rawList[i]);
+      if (res.ok) byId.set(res.hold.id, res.hold);
+    }
+    const statusRank = { waiting: 0, promoted: 1, cancelled: 2 };
+    return [...byId.values()].sort((a, b) => {
+      const rDiff = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
+      if (rDiff !== 0) return rDiff;
+      return String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || ""));
+    });
+  }
+
+  function evaluateDepositHoldStatus(hold, bookings = []) {
+    const activeBookings = (Array.isArray(bookings) ? bookings : []).filter((b) => b && !isBookingCancelled(b));
+    const roomIds = Array.isArray(hold && hold.roomIds) ? hold.roomIds : [];
+    const conflictedRooms = [];
+    const availableRoomIds = [];
+
+    for (let i = 0; i < roomIds.length; i++) {
+      const rid = roomIds[i];
+      const conflictBk = activeBookings.find(
+        (b) => b.roomId === rid && datesOverlap(b.checkin, b.checkout, hold.checkin, hold.checkout)
+      );
+      if (conflictBk) {
+        conflictedRooms.push({
+          roomId: rid,
+          bookingId: conflictBk.id,
+          guestName: conflictBk.guestName || "",
+          bookingCode: conflictBk.bookingCode || "",
+          checkin: conflictBk.checkin,
+          checkout: conflictBk.checkout,
+          sourceName: conflictBk.sourceName || ""
+        });
+      } else {
+        availableRoomIds.push(rid);
+      }
+    }
+
+    const hasConflict = conflictedRooms.length > 0;
+    const allConflicted = roomIds.length > 0 && availableRoomIds.length === 0;
+    const canPromote = Boolean(hold && hold.status === "waiting" && roomIds.length > 0 && !hasConflict);
+
+    return {
+      hold,
+      conflictedRooms,
+      availableRoomIds,
+      hasConflict,
+      allConflicted,
+      canPromote
+    };
+  }
+
+  function getWaitingHoldsByCell(holds = [], bookings = [], year, month) {
+    const map = new Map();
+    const list = Array.isArray(holds) ? holds : [];
+    if (!list.length) return map;
+
+    const daysInMonth = getDaysInMonth(year, month);
+    const monthStart = formatDateISO(year, month, 1);
+    const monthEndExcl = addDaysISO(formatDateISO(year, month, daysInMonth), 1);
+
+    for (let i = 0; i < list.length; i++) {
+      const hold = list[i];
+      if (!hold || hold.status !== "waiting") continue;
+      if (!datesOverlap(hold.checkin, hold.checkout, monthStart, monthEndExcl)) continue;
+      const evalStatus = evaluateDepositHoldStatus(hold, bookings);
+      const startISO = hold.checkin > monthStart ? hold.checkin : monthStart;
+      const endISO = hold.checkout < monthEndExcl ? hold.checkout : monthEndExcl;
+      let cursor = startISO;
+      let guard = 0;
+      while (cursor < endISO && guard < 40) {
+        for (let r = 0; r < hold.roomIds.length; r++) {
+          const key = `${hold.roomIds[r]}|${cursor}`;
+          if (!map.has(key)) map.set(key, []);
+          map.get(key).push({ hold, evalStatus });
+        }
+        cursor = addDaysISO(cursor, 1);
+        guard += 1;
+      }
+    }
+    return map;
+  }
+
+  function buildBookingsFromDepositHold(hold, actorName = "") {
+    const checked = sanitizeDepositHold(hold);
+    if (!checked.ok) return { ok: false, error: checked.error, bookings: [] };
+    const h = checked.hold;
+    const roomCount = h.roomIds.length;
+    const rawCode = sanitizeText(h.bookingCode, 40);
+    const sharedCode = rawCode || (roomCount > 1 ? `HOLD-${h.id.replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase()}` : "");
+
+    const total = parseVND(h.totalAmount);
+    const baseAmt = roomCount > 0 ? Math.floor(total / roomCount) : 0;
+    const remainder = total - baseAmt * roomCount;
+
+    const noteParts = [];
+    if (h.contactName && h.contactName.toLowerCase() !== h.groupName.toLowerCase()) {
+      noteParts.push(`Liên hệ: ${h.contactName}`);
+    }
+    if (h.note) noteParts.push(h.note);
+    noteParts.push(`[Chốt từ chờ cọc ${h.id}]`);
+    const combinedNotes = sanitizeText(noteParts.join(" • "), 600);
+    const confirmer = sanitizeText(actorName || h.createdBy, 60);
+
+    const payloads = [];
+    for (let i = 0; i < roomCount; i++) {
+      const rid = h.roomIds[i];
+      const roomObj = ROOM_BY_ID[rid];
+      const roomTotal = baseAmt + (i < remainder ? 1 : 0);
+      const rawBooking = {
+        roomId: rid,
+        checkin: h.checkin,
+        checkout: h.checkout,
+        guestName: h.groupName,
+        phone: h.phone,
+        tourName: h.tourName,
+        channelKey: h.channelKey,
+        sourceName: h.sourceName,
+        bookingCode: sharedCode,
+        guests: h.guestsPerRoom || (roomObj ? roomObj.defaultGuests : 2),
+        totalAmount: roomTotal,
+        paidAmount: 0,
+        paymentStatus: "unpaid",
+        depositDueDate: h.depositDeadline || "",
+        confirmedBy: confirmer,
+        notes: combinedNotes,
+        idempotencyKey: `promote_${h.id}_${rid}`
+      };
+      const san = sanitizeBookingRecord(rawBooking, null);
+      if (!san.ok) {
+        return { ok: false, error: `Lỗi tạo đặt phòng P.${rid}: ${san.error}`, bookings: [] };
+      }
+      payloads.push(san.record);
+    }
+
+    return { ok: true, bookings: payloads, sharedBookingCode: sharedCode };
   }
 
   function createBookingStore(storageAdapter, options = {}) {
@@ -3986,7 +4254,8 @@
         financeState: getFinanceState(),
         operatingCosts: getOperatingCosts(),
         housekeepingTasks: getHousekeepingTasks(),
-        maintenanceIssues: getMaintenanceIssues()
+        maintenanceIssues: getMaintenanceIssues(),
+        depositHolds: getDepositHolds()
       };
 
       const previousList = rawState.ok && rawState.exists ? rawState.list.slice() : null;
@@ -4011,6 +4280,10 @@
           const issRes = saveMaintenanceIssues(inspected.sanitized.maintenanceIssues);
           if (!issRes.ok) throw new Error(issRes.error || "Không thể ghi danh sách sự cố.");
         }
+        if (inspected.hasDepositHolds && Array.isArray(inspected.sanitized.depositHolds)) {
+          const hRes = saveDepositHoldsList(inspected.sanitized.depositHolds);
+          if (!hRes.ok) throw new Error(hRes.error || "Không thể ghi danh sách đoàn chờ cọc.");
+        }
       } catch (err) {
         // Rollback local storage to pre-existing snapshot
         try {
@@ -4019,6 +4292,7 @@
           saveOperatingCosts(preExisting.operatingCosts);
           saveHousekeepingTasks(preExisting.housekeepingTasks);
           saveMaintenanceIssues(preExisting.maintenanceIssues);
+          saveDepositHoldsList(preExisting.depositHolds);
         } catch {}
         return {
           ok: false,
@@ -4361,6 +4635,157 @@
       }
     }
 
+    function getDepositHolds() {
+      try {
+        const raw = storageAdapter.getItem(DEPOSIT_HOLDS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.holds) ? parsed.holds : []);
+        return sanitizeDepositHoldsList(list);
+      } catch {
+        return [];
+      }
+    }
+
+    function saveDepositHoldsList(holds) {
+      const clean = sanitizeDepositHoldsList(holds);
+      try {
+        storageAdapter.setItem(DEPOSIT_HOLDS_KEY, JSON.stringify({ holds: clean, updatedAt: new Date().toISOString() }));
+        return { ok: true, depositHolds: clean };
+      } catch (err) {
+        return { ok: false, error: `Không thể lưu danh sách đoàn chờ cọc: ${err && err.message ? err.message : "lỗi bộ nhớ"}` };
+      }
+    }
+
+    function saveDepositHold(rawHold, opts = {}) {
+      const current = getDepositHolds();
+      const existing = rawHold && rawHold.id ? current.find((h) => h.id === rawHold.id) : null;
+      const nowIso = new Date().toISOString();
+      const merged = {
+        ...(existing || {}),
+        ...(rawHold || {}),
+        createdAt: existing ? existing.createdAt : nowIso,
+        createdBy: existing ? existing.createdBy : sanitizeText(opts.actorName || (rawHold && rawHold.createdBy), 60),
+        updatedAt: nowIso
+      };
+      const sanitized = sanitizeDepositHold(merged);
+      if (!sanitized.ok) return { ok: false, code: "VALIDATION_ERROR", error: sanitized.error };
+      const hold = sanitized.hold;
+      const next = existing
+        ? current.map((h) => (h.id === hold.id ? hold : h))
+        : [hold, ...current];
+      const saved = saveDepositHoldsList(next);
+      if (!saved.ok) return saved;
+      appendAudit({
+        action: existing ? "HOLD_UPDATE" : "HOLD_CREATE",
+        holdId: hold.id,
+        actorName: sanitizeText(opts.actorName, 60),
+        summary: `${existing ? "Cập nhật" : "Thêm"} đoàn chờ cọc ${hold.groupName} (${hold.roomIds.map((r) => `P.${r}`).join(", ")} • ${formatDateVN(hold.checkin)} → ${formatDateVN(hold.checkout)})`
+      });
+      return { ok: true, hold, depositHolds: saved.depositHolds };
+    }
+
+    function deleteDepositHold(holdId, opts = {}) {
+      const current = getDepositHolds();
+      const target = current.find((h) => h.id === holdId);
+      if (!target) return { ok: false, code: "NOT_FOUND", error: "Không tìm thấy đoàn chờ cọc." };
+      const next = current.filter((h) => h.id !== holdId);
+      const saved = saveDepositHoldsList(next);
+      if (!saved.ok) return saved;
+      appendAudit({
+        action: "HOLD_DELETE",
+        holdId: target.id,
+        actorName: sanitizeText(opts.actorName, 60),
+        summary: `Hủy chờ cọc đoàn ${target.groupName} (${target.roomIds.map((r) => `P.${r}`).join(", ")})`
+      });
+      return { ok: true, deletedId: holdId, depositHolds: saved.depositHolds };
+    }
+
+    function promoteDepositHold(holdId, opts = {}) {
+      const holds = getDepositHolds();
+      const target = holds.find((h) => h.id === holdId);
+      if (!target) {
+        return { ok: false, code: "NOT_FOUND", error: "Không tìm thấy đoàn chờ cọc để chốt phòng." };
+      }
+      const rawState = readRawState();
+      if (!rawState.ok) {
+        return { ok: false, code: rawState.code || "STORAGE_ERROR", error: rawState.error };
+      }
+      const latest = rawState.exists ? rawState.list.slice() : [];
+      if (target.status === "promoted") {
+        const existingCreated = latest.filter((b) => (target.promotedBookingIds || []).includes(b.id));
+        return {
+          ok: true,
+          idempotentHit: true,
+          hold: target,
+          createdBookings: existingCreated,
+          bookings: latest,
+          depositHolds: holds
+        };
+      }
+      if (target.status !== "waiting") {
+        return { ok: false, code: "INVALID_HOLD_STATUS", error: "Đoàn chờ cọc này đã bị hủy, không thể chốt phòng." };
+      }
+
+      const evalStatus = evaluateDepositHoldStatus(target, latest);
+      if (evalStatus.hasConflict) {
+        const msg = evalStatus.conflictedRooms
+          .map((c) => `P.${c.roomId} (${c.guestName || "đã có khách"})`)
+          .join(", ");
+        return {
+          ok: false,
+          code: "HOLD_CONFLICT",
+          conflictedRooms: evalStatus.conflictedRooms,
+          availableRoomIds: evalStatus.availableRoomIds,
+          error: `Không thể chốt vì các phòng sau đã có đoàn khác đặt: ${msg}. Hãy đổi sang phòng trống khác trước khi chốt.`
+        };
+      }
+
+      const built = buildBookingsFromDepositHold(target, opts.actorName || "");
+      if (!built.ok) {
+        return { ok: false, code: "VALIDATION_ERROR", error: built.error };
+      }
+
+      const nextBookings = [...latest, ...built.bookings];
+      const expectedSnap = { raw: rawState.raw, metaRaw: rawState.metaRaw, storeVersion: rawState.storeVersion };
+      const persistRes = persistListCAS(nextBookings, latest, expectedSnap, (list) => list.length === nextBookings.length);
+      if (!persistRes.ok) {
+        return { ok: false, code: persistRes.code, error: persistRes.error };
+      }
+
+      const nowIso = new Date().toISOString();
+      const updatedHold = {
+        ...target,
+        bookingCode: built.sharedBookingCode || target.bookingCode,
+        status: "promoted",
+        promotedAt: nowIso,
+        promotedBy: sanitizeText(opts.actorName, 60),
+        promotedBookingIds: built.bookings.map((b) => b.id),
+        updatedAt: nowIso
+      };
+      const savedHolds = saveDepositHoldsList(holds.map((h) => (h.id === target.id ? updatedHold : h)));
+      const summary = `Chốt cọc thành phòng: ${target.groupName} (${target.roomIds.map((r) => `P.${r}`).join(", ")} • ${formatDateVN(target.checkin)} → ${formatDateVN(target.checkout)})`;
+      const snapshotId = recordAutoBackup("HOLD_PROMOTE", summary, nextBookings);
+      appendAudit({
+        action: "HOLD_PROMOTE",
+        holdId: target.id,
+        actorName: sanitizeText(opts.actorName, 60),
+        bookingIds: updatedHold.promotedBookingIds,
+        snapshotId,
+        summary
+      });
+
+      return {
+        ok: true,
+        idempotentHit: false,
+        hold: updatedHold,
+        createdBookings: built.bookings,
+        bookings: nextBookings,
+        depositHolds: savedHolds.ok ? savedHolds.depositHolds : holds,
+        snapshotId
+      };
+    }
+
     return {
       load,
       refreshLatest,
@@ -4379,6 +4804,11 @@
       saveMaintenanceIssues,
       getStaffAccounts,
       saveStaffAccounts,
+      getDepositHolds,
+      saveDepositHoldsList,
+      saveDepositHold,
+      deleteDepositHold,
+      promoteDepositHold,
       checkoutBooking,
       saveBooking,
       deleteBooking,
@@ -6742,6 +7172,10 @@
       .map(sanitizeMaintenanceIssue)
       .filter(Boolean);
 
+    const depositHolds = Array.isArray(src.depositHolds)
+      ? sanitizeDepositHoldsList(src.depositHolds)
+      : [];
+
     const auditLogs = (Array.isArray(src.auditLogs) ? src.auditLogs : []).slice(0, 500);
     const includeEnterpriseGl = Boolean(
       src.enterpriseGlState && typeof src.enterpriseGlState === "object"
@@ -6762,6 +7196,7 @@
       financeState,
       housekeepingTasks,
       maintenanceIssues,
+      depositHolds,
       auditLogs
     };
     if (includeEnterpriseGl && enterpriseGlState) {
@@ -6860,6 +7295,7 @@
     const hasOperatingCosts = Boolean(isObj && Object.prototype.hasOwnProperty.call(parsed, "operatingCosts") && parsed.operatingCosts && typeof parsed.operatingCosts === "object");
     const hasHousekeepingTasks = Boolean(isObj && Object.prototype.hasOwnProperty.call(parsed, "housekeepingTasks") && Array.isArray(parsed.housekeepingTasks));
     const hasMaintenanceIssues = Boolean(isObj && Object.prototype.hasOwnProperty.call(parsed, "maintenanceIssues") && Array.isArray(parsed.maintenanceIssues));
+    const hasDepositHolds = Boolean(isObj && Object.prototype.hasOwnProperty.call(parsed, "depositHolds") && Array.isArray(parsed.depositHolds));
     const hasAuditLogs = Boolean(isObj && Object.prototype.hasOwnProperty.call(parsed, "auditLogs") && Array.isArray(parsed.auditLogs));
     const hasEnterpriseGlState = Boolean(isObj && Object.prototype.hasOwnProperty.call(parsed, "enterpriseGlState") && parsed.enterpriseGlState && typeof parsed.enterpriseGlState === "object");
 
@@ -6871,6 +7307,7 @@
     const maintenanceIssues = hasMaintenanceIssues
       ? parsed.maintenanceIssues.map(sanitizeMaintenanceIssue).filter(Boolean)
       : null;
+    const depositHolds = hasDepositHolds ? sanitizeDepositHoldsList(parsed.depositHolds) : null;
     const enterpriseGlState = hasEnterpriseGlState ? sanitizeEnterpriseGlBackup(parsed.enterpriseGlState) : null;
 
     const presentSections = ["bookings"];
@@ -6879,6 +7316,7 @@
     if (hasOperatingCosts) presentSections.push("operatingCosts"); else missingSections.push("operatingCosts");
     if (hasHousekeepingTasks) presentSections.push("housekeepingTasks"); else missingSections.push("housekeepingTasks");
     if (hasMaintenanceIssues) presentSections.push("maintenanceIssues"); else missingSections.push("maintenanceIssues");
+    if (hasDepositHolds) presentSections.push("depositHolds");
     if (hasEnterpriseGlState) presentSections.push("enterpriseGlState"); else missingSections.push("enterpriseGlState");
 
     const warnings = [];
@@ -6942,6 +7380,7 @@
       hasOperatingCosts,
       hasHousekeepingTasks,
       hasMaintenanceIssues,
+      hasDepositHolds,
       hasAuditLogs,
       hasEnterpriseGlState,
       isLegacyWithoutFinance,
@@ -6955,6 +7394,7 @@
         operatingCosts,
         housekeepingTasks,
         maintenanceIssues,
+        depositHolds,
         enterpriseGlState
       },
       summary: {
@@ -6966,7 +7406,8 @@
         operatingCosts: costsSummary,
         enterpriseGl: enterpriseGlSummary,
         housekeepingTaskCount: housekeepingTasks ? housekeepingTasks.length : null,
-        maintenanceIssueCount: maintenanceIssues ? maintenanceIssues.length : null
+        maintenanceIssueCount: maintenanceIssues ? maintenanceIssues.length : null,
+        depositHoldCount: depositHolds ? depositHolds.length : null
       },
       mediaInventory
     };
@@ -7072,6 +7513,13 @@
     ISSUES_KEY,
     ACCOUNTS_KEY,
     FINANCE_KEY,
+    DEPOSIT_HOLDS_KEY,
+    DEPOSIT_HOLD_STATUSES,
+    sanitizeDepositHold,
+    sanitizeDepositHoldsList,
+    evaluateDepositHoldStatus,
+    getWaitingHoldsByCell,
+    buildBookingsFromDepositHold,
     MAX_AUTOBACKUPS,
     MAX_CONFIRMATION_PDF_BYTES,
     HOTEL_TIMEZONE,

@@ -3738,11 +3738,13 @@
     }
   }
 
-  function refreshOpenModals() {
+  function refreshOpenModals(opts = {}) {
     syncPendingBars();
     updateSidebarBadges();
     if (uiState.currentBookingId && $("booking-modal") && $("booking-modal").classList.contains("open")) {
-      renderBookingFinancePanel(uiState.currentBookingId);
+      if (!opts.fromSubscription || !uiState.bookingInlineForm) {
+        renderBookingFinancePanel(uiState.currentBookingId);
+      }
     }
     if ($("receivables-modal") && $("receivables-modal").classList.contains("open")) {
       renderReceivables();
@@ -4587,7 +4589,7 @@
 
     if (typeof store.subscribe === "function") {
       store.subscribe(() => {
-        refreshOpenModals();
+        refreshOpenModals({ fromSubscription: true });
       });
     }
   }

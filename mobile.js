@@ -268,6 +268,11 @@
             </div>
           </div>
 
+          <button id="m-btn-open-holds" class="m-holds-btn" type="button" title="Danh sách đoàn chờ cọc">
+            <span>⏳ Danh sách đoàn chờ cọc</span>
+            <span id="m-holds-badge" class="m-holds-badge" style="display:none;">0</span>
+          </button>
+
           <div class="m-date-bar">
             <button id="m-btn-prev-day" class="m-date-btn" type="button" aria-label="Ngày trước">◀</button>
             <div class="m-date-picker-wrap">
@@ -900,8 +905,8 @@
     const groupsCount = computeAllBookingGroups(getBookings(), { minRooms: 2 }).length;
     const hkTasks = typeof client.getHousekeepingTasks === "function" ? client.getHousekeepingTasks() : [];
     const hkIssues = typeof client.getMaintenanceIssues === "function" ? client.getMaintenanceIssues() : [];
-    const hkPending = getHousekeepingTasksForDate(hkTasks, getTodayISO()).filter((t) => t.status !== "cleaned").length +
-      hkIssues.filter((i) => i && i.status !== "resolved").length;
+    const hkTasksPending = getHousekeepingTasksForDate(hkTasks, getTodayISO()).filter((t) => t.status !== "cleaned").length;
+    const hkIssuesPending = hkIssues.filter((i) => i && i.status !== "resolved").length;
 
     navEl.innerHTML = visibleGroups.map((grp) => `
       <div class="m-drawer-group" data-m-nav-group="${escapeHtml(grp.key)}">
@@ -912,8 +917,10 @@
           let badgeHtml = "";
           if (item.key === "groups" && groupsCount > 0) {
             badgeHtml = `<span class="m-drawer-badge">${groupsCount}</span>`;
-          } else if (item.key === "housekeeping" && hkPending > 0) {
-            badgeHtml = `<span class="m-drawer-badge warn">${hkPending}</span>`;
+          } else if (item.key === "housekeeping" && hkTasksPending > 0) {
+            badgeHtml = `<span class="m-drawer-badge warn">${hkTasksPending}</span>`;
+          } else if (item.key === "room_issues" && hkIssuesPending > 0) {
+            badgeHtml = `<span class="m-drawer-badge warn">${hkIssuesPending}</span>`;
           }
           return `<button type="button" class="m-drawer-item ${isActive ? "active" : ""}" data-m-nav-key="${escapeHtml(item.key)}" ${isActive ? 'aria-current="page"' : ""}>
             <span class="m-drawer-icon">${iconSvg}</span>
@@ -942,6 +949,10 @@
       switchTab("schedule");
       return;
     }
+    if (key === "ops24") {
+      if (window.DongvanOps) window.DongvanOps.open("board");
+      return;
+    }
     if (key === "groups") {
       if (window.PMSGroupReportModal) window.PMSGroupReportModal.open();
       return;
@@ -954,8 +965,20 @@
       if (window.PMSHousekeepingApp) window.PMSHousekeepingApp.open({ tab: "tasks", roomId: "all", dateISO: getTodayISO() });
       return;
     }
+    if (key === "room_issues") {
+      if (window.PMSHousekeepingApp) window.PMSHousekeepingApp.open({ tab: "issues", roomId: "all", dateISO: getTodayISO() });
+      return;
+    }
+    if (key === "ta_contracts") {
+      if (window.PMSTaUI) window.PMSTaUI.open("agencies");
+      return;
+    }
+    if (key === "ta_ar") {
+      if (window.PMSTaUI) window.PMSTaUI.open("statements");
+      return;
+    }
     if (key === "receivables") {
-      if (!mCan("finance:ar_read")) return showMobileToast("Bạn không có quyền truy cập Thu tiền & công nợ.");
+      if (!mCan("finance:ar_read")) return showMobileToast("Bạn không có quyền truy cập Thu khách và phải thu.");
       if (window.PMSFinanceApp) window.PMSFinanceApp.openReceivables({ asOfDate: getVietnamTodayISO() });
       return;
     }
@@ -965,27 +988,33 @@
       return;
     }
     if (key === "cashbook") {
-      if (!mCan("finance:cashbook_read")) return showMobileToast("Sổ quỹ & đối soát chỉ dành cho Quản lý.");
+      if (!mCan("finance:cashbook_read")) return showMobileToast("Sổ quỹ chỉ dành cho Quản lý.");
       if (window.PMSFinanceApp) window.PMSFinanceApp.openCashbook();
       return;
     }
     if (key === "payables") {
-      if (!mCan("finance:payables_read")) return showMobileToast("Hóa đơn NCC & công nợ trả chỉ dành cho Quản lý.");
+      if (!mCan("finance:payables_read")) return showMobileToast("Hóa đơn nhà cung cấp và phải trả chỉ dành cho Quản lý.");
       if (window.PMSFinanceApp) window.PMSFinanceApp.openPayables();
       return;
     }
-    if(key==="ops24"){window.DongvanOps.open();return;}
-    if(key==="ta_ar"){if(window.PMSTaUI)window.PMSTaUI.open("queue");return;}
-    if(key==="finance_controls"){window.PMSControlsUI.open();return;}
+    if (key === "finance_controls") {
+      if (window.PMSControlsUI) window.PMSControlsUI.open("banking");
+      return;
+    }
+    if (key === "inventory_stock") {
+      if (window.PMSControlsUI) window.PMSControlsUI.open("stock");
+      return;
+    }
     if (key === "folio" || key === "day_close") {
-      window.PMSFolioUI.open(key === "folio" ? "folio" : "close"); return;
+      window.PMSFolioUI.open(key === "folio" ? "folio" : "close");
+      return;
     }
     if (key === "enterprise_report") {
       if (mCan("reports:management")) window.PMSEnterpriseUI.open();
       return;
     }
     if (key === "operating_costs") {
-      if (!mCan("costs:read")) return showMobileToast("Chi phí & Giá vốn chỉ dành cho Quản lý.");
+      if (!mCan("costs:read")) return showMobileToast("Chi phí vận hành và giá vốn chỉ dành cho Quản lý.");
       if (window.PMSOperatingCostsModal) {
         window.PMSOperatingCostsModal.open(mState.selectedDate ? mState.selectedDate.slice(0, 7) : undefined);
       }
@@ -1000,7 +1029,7 @@
       return;
     }
     if (key === "backup_restore") {
-      if (!mCan("admin:backup")) return showMobileToast("Sao lưu & khôi phục chỉ dành cho Quản lý.");
+      if (!mCan("admin:backup")) return showMobileToast("Sao lưu và khôi phục chỉ dành cho Quản lý.");
       if (window.PMSBackupRestoreModal) window.PMSBackupRestoreModal.open();
       return;
     }
@@ -1017,6 +1046,7 @@
     const role = mRole();
 
     if ($("m-menu-hk")) $("m-menu-hk").style.display = role === "housekeeping" ? "none" : "";
+    if ($("m-btn-open-holds")) $("m-btn-open-holds").style.display = role === "housekeeping" ? "none" : "";
     if ($("m-menu-accounts")) $("m-menu-accounts").style.display = canAccounts ? "" : "none";
     if ($("m-menu-costs")) $("m-menu-costs").style.display = canCosts ? "" : "none";
     if ($("m-menu-rollback")) $("m-menu-rollback").style.display = canBackup ? "" : "none";
@@ -1028,6 +1058,9 @@
 
     renderMobileNavDrawer();
     renderMobileIssueBanner();
+    if (window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.updateGlobalBadges === "function") {
+      window.PMSDepositHoldsUI.updateGlobalBadges();
+    }
   }
 
   function renderMobileIssueBanner() {
@@ -1532,6 +1565,14 @@
         const bookCi = mState.rangeActive ? mState.rangeCheckin : dateISO;
         const bookCo = mState.rangeActive ? mState.rangeCheckout : addDaysISO(dateISO, 1);
 
+        const allHolds = (!stayingBk && client && typeof client.getDepositHolds === "function") ? (client.getDepositHolds() || []) : [];
+        const roomHolds = !stayingBk
+          ? allHolds.filter((h) => h && h.status === "waiting" && Array.isArray(h.roomIds) && h.roomIds.includes(room.id) && h.checkin <= dateISO && dateISO < h.checkout)
+          : [];
+        const holdPillHtml = roomHolds.length > 0
+          ? `<button type="button" class="m-hold-pill" data-m-open-holds-room="${escapeHtml(room.id)}" data-m-date="${escapeHtml(dateISO)}">⏳ ${roomHolds.length} đoàn chờ cọc — Xem &amp; chốt</button>`
+          : "";
+
         const ops = roomStatuses[room.id] || null;
         let opsHtml = "";
         if (ops) {
@@ -1565,12 +1606,13 @@
             </div>
             <span class="m-status-pill ${pillCls}">${pillTxt}</span>
           </div>
+          ${holdPillHtml}
           ${checkoutBk ? renderTurnCardHtml(checkoutBk, "↗ Trả phòng hôm nay", "checkout-turn", groupMap) : ""}
           ${stayingBk ? renderTurnCardHtml(stayingBk, isTurnover ? "↙ Nhận phòng hôm nay" : (stayingBk.checkin === dateISO ? "↙ Nhận phòng hôm nay" : ""), isTurnover ? "checkin-turn" : "", groupMap) : ""}
           ${!stayingBk ? `<div class="m-card-actions">
             ${pasteActive ? `<button type="button" class="m-btn m-btn-primary m-btn-block" data-m-paste-room="${escapeHtml(room.id)}" data-m-ci="${escapeHtml(bookCi)}">📋 Dán vào P.${escapeHtml(room.name)}</button>` : ""}
             <button type="button" class="m-btn ${pasteActive ? "" : "m-btn-primary m-btn-block"}" data-m-book-room="${escapeHtml(room.id)}" data-m-ci="${escapeHtml(bookCi)}" data-m-co="${escapeHtml(bookCo)}">${pasteActive ? "+ Mới" : `+ Đặt phòng${mState.rangeActive ? ` (${diffNights(bookCi, bookCo)} đêm)` : ""}`}</button>
-            ${!pasteActive ? `<button type="button" class="m-btn" data-m-open-room="${escapeHtml(room.id)}">Lịch phòng</button>` : ""}
+            ${!pasteActive ? `<button type="button" class="m-btn" data-m-add-hold-room="${escapeHtml(room.id)}" data-m-ci="${escapeHtml(bookCi)}" data-m-co="${escapeHtml(bookCo)}">⏳ Chờ cọc</button>` : ""}
           </div>` : ""}
         </article>`;
       }).join("");
@@ -2871,6 +2913,16 @@
       closeScheduleActions();
       openMobileBookingSheet({ checkin: mState.selectedDate || getTodayISO() });
     });
+    if ($("m-btn-open-holds")) {
+      $("m-btn-open-holds").addEventListener("click", () => {
+        closeScheduleActions();
+        if (window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.openAll === "function") {
+          const holds = client && typeof client.getDepositHolds === "function" ? (client.getDepositHolds() || []) : [];
+          const hasConf = holds.some((h) => h && h.status === "waiting" && Core.evaluateDepositHoldStatus(h, getBookings()).hasConflict);
+          window.PMSDepositHoldsUI.openAll(hasConf ? "conflict" : "waiting");
+        }
+      });
+    }
     $("m-btn-schedule-actions").addEventListener("click", (e) => {
       e.stopPropagation();
       const menu = $("m-schedule-actions-menu");
@@ -3035,6 +3087,20 @@
         const res = await applyMobileGroupLumpSumPayment(code, summary.totalAmount);
         if (!res.ok) return alert(res.error);
         showMobileToast(`✓ Đã thu đủ cả đoàn ${code}`);
+        return;
+      }
+      const openHoldsRoom = e.target.closest("[data-m-open-holds-room]");
+      if (openHoldsRoom && window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.openForCell === "function") {
+        window.PMSDepositHoldsUI.openForCell(openHoldsRoom.dataset.mOpenHoldsRoom, openHoldsRoom.dataset.mDate || mState.selectedDate);
+        return;
+      }
+      const addHoldRoom = e.target.closest("[data-m-add-hold-room]");
+      if (addHoldRoom && window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.openCreateForm === "function") {
+        window.PMSDepositHoldsUI.openCreateForm({
+          roomId: addHoldRoom.dataset.mAddHoldRoom,
+          checkin: addHoldRoom.dataset.mCi || mState.selectedDate,
+          checkout: addHoldRoom.dataset.mCo || ""
+        });
         return;
       }
       const bookBtn = e.target.closest("[data-m-book-room]");

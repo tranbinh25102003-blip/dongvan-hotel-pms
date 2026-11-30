@@ -97,7 +97,7 @@ function render(){
    });form.append(submit);
  }kind.onchange=fields;fields();
 }
-function open(){if(!c.can("bookings:read"))return;mode="board";chosenDay=today();if(!dlg.open)dlg.showModal();nav.replaceChildren();for(const [key,name] of Object.entries(tabs))if(manager()||!["store","night","rooms"].includes(key))nav.append(button(name,()=>{mode=key;load();}));nav.append(button("Tải lại",()=>load()));load();}
+function open(initialTab){if(!c.can("bookings:read"))return;const allowed=initialTab&&Object.hasOwn(tabs,initialTab)&&(manager()||!["store","night","rooms"].includes(initialTab));mode=allowed?initialTab:"board";dlg.dataset.activeTab=mode;chosenDay=today();if(!dlg.open)dlg.showModal();nav.replaceChildren();for(const [key,name] of Object.entries(tabs))if(manager()||!["store","night","rooms"].includes(key)){const b=button(name,()=>{mode=key;dlg.dataset.activeTab=mode;for(const x of nav.querySelectorAll("[data-tab]"))x.setAttribute("aria-pressed",String(x.dataset.tab===mode));load();});b.dataset.tab=key;b.setAttribute("aria-pressed",String(key===mode));nav.append(b);}nav.append(button("Tải lại",()=>load()));load();}
 dlg.querySelector("[data-exit]").onclick=()=>dlg.close();dlg.onclose=()=>{rev++;main.replaceChildren();msg.textContent="";snap=data=null;};
-c.subscribe(e=>{if(dlg.open&&(e?.type==="auth_login"||e?.type==="auth_required"||!c.can("bookings:read")))dlg.close();});document.querySelector("#btn-ops24").onclick=open;window.DongvanOps={open};
+c.subscribe(e=>{if(dlg.open&&(e?.type==="auth_login"||e?.type==="auth_required"||!c.can("bookings:read")))dlg.close();});document.querySelector("#btn-ops24").onclick=()=>open("board");window.DongvanOps={open};
 })();

@@ -54,6 +54,7 @@
     let lastHousekeepingUpdatedAt = "";
     let lastIssuesUpdatedAt = "";
     let lastAccountsUpdatedAt = "";
+    let lastDepositHoldsUpdatedAt = "";
     let financeLoadState = "loading"; // "loading" | "loaded" | "error"
     let financeLoadError = "";
     let staffAuthAvailable = null; // null = unknown, true = pgcrypto RPCs installed, false = legacy Supabase Auth only
@@ -122,6 +123,7 @@
 
     let stateCache = {
       bookings: [],
+      depositHolds: [],
       auditLogs: [],
       autoBackups: [],
       hasRollbackBackup: false,
@@ -305,6 +307,7 @@
       const isHk = getCurrentRole() === "housekeeping";
       return {
         bookings: isHk ? [] : stateCache.bookings,
+        depositHolds: isHk ? [] : stateCache.depositHolds,
         auditLogs: isHk ? [] : stateCache.auditLogs,
         autoBackups: isHk ? [] : stateCache.autoBackups,
         hasRollbackBackup: isHk ? false : stateCache.hasRollbackBackup,
@@ -618,6 +621,11 @@
 
       Core.normalizeDormSlots(data.bookings);
       stateCache.bookings = data.bookings;
+      if (getCurrentRole() === "housekeeping") {
+        stateCache.depositHolds = [];
+      } else if (Array.isArray(data.depositHolds)) {
+        stateCache.depositHolds = Core.sanitizeDepositHoldsList(data.depositHolds);
+      }
       if (Array.isArray(data.auditLogs)) stateCache.auditLogs = data.auditLogs;
       if (Array.isArray(data.autoBackups)) stateCache.autoBackups = data.autoBackups;
       if (typeof data.hasRollbackBackup === "boolean") stateCache.hasRollbackBackup = data.hasRollbackBackup;
@@ -835,6 +843,7 @@
           const remoteHkTs = syncRes.housekeepingUpdatedAt || "";
           const remoteIssTs = syncRes.issuesUpdatedAt || "";
           const remoteAccTs = syncRes.accountsUpdatedAt || "";
+          const remoteHoldsTs = syncRes.depositHoldsUpdatedAt || "";
           const financeChanged = getCurrentRole() !== "housekeeping" && (
             financeLoadState !== "loaded"
             || (remoteFinTs && remoteFinTs !== lastFinanceUpdatedAt)
@@ -845,12 +854,14 @@
             || (can("costs:read") && remoteCostsTs && remoteCostsTs !== lastOperatingCostsUpdatedAt)
             || (remoteHkTs && remoteHkTs !== lastHousekeepingUpdatedAt)
             || (remoteIssTs && remoteIssTs !== lastIssuesUpdatedAt)
+            || (can("bookings:read") && remoteHoldsTs && remoteHoldsTs !== lastDepositHoldsUpdatedAt)
             || (can("accounts:manage") && remoteAccTs && remoteAccTs !== lastAccountsUpdatedAt);
 
           if (remoteCostsTs) lastOperatingCostsUpdatedAt = remoteCostsTs;
           if (remoteHkTs) lastHousekeepingUpdatedAt = remoteHkTs;
           if (remoteIssTs) lastIssuesUpdatedAt = remoteIssTs;
           if (remoteAccTs) lastAccountsUpdatedAt = remoteAccTs;
+          if (remoteHoldsTs) lastDepositHoldsUpdatedAt = remoteHoldsTs;
 
           if (needsPull) {
             await pullLatestFromCloud({
@@ -1411,6 +1422,7 @@
       saveStoredSession(null);
       stateCache = {
         bookings: [],
+        depositHolds: [],
         auditLogs: [],
         autoBackups: [],
         hasRollbackBackup: false,
@@ -1774,6 +1786,7 @@
         }
         if (key === "housekeeping_v1") lastHousekeepingUpdatedAt = updatedAt;
         if (key === "issues_v1") lastIssuesUpdatedAt = updatedAt;
+        if (key === "deposit_holds_v1") lastDepositHoldsUpdatedAt = updatedAt;
         lastSyncedAt = updatedAt;
         connectionStatus = "connected";
         stateCache.roomStatuses = Core.computeAllRoomOperationalStatuses(stateCache.housekeepingTasks, stateCache.maintenanceIssues, Core.getTodayISO());
@@ -1809,6 +1822,7 @@
         if (!res.httpOk) {
           return { ok: false, code: "SERVER_ERROR", error: "Không thể lưu dữ liệu lên Supabase." };
         }
+        if (key === "deposit_holds_v1") lastDepositHoldsUpdatedAt = updatedAt;
         lastSyncedAt = updatedAt;
         connectionStatus = "connected";
         stateCache.roomStatuses = Core.computeAllRoomOperationalStatuses(stateCache.housekeepingTasks, stateCache.maintenanceIssues, Core.getTodayISO());
@@ -1824,6 +1838,107 @@
       } catch {
         return { ok: false, offline: true, code: "NETWORK_OFFLINE", error: "Mất kết nối khi lưu lên Supabase." };
       }
+    }
+
+    async function saveDepositHold(rawHold) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền tạo/sửa đoàn chờ cọc." };
+      }
+      const actor = (session && session.staffName) || "";
+      const current = Array.isArray(stateCache.depositHolds) ? stateCache.depositHolds.slice() : [];
+      const existing = rawHold && rawHold.id ? current.find((h) => h.id === rawHold.id) : null;
+      const nowIso = new Date().toISOString();
+      const merged = {
+        ...(existing || {}),
+        ...(rawHold || {}),
+        createdAt: existing ? existing.createdAt : nowIso,
+        createdBy: existing ? existing.createdBy : (actor || Core.sanitizeText(rawHold && rawHold.createdBy, 60)),
+        updatedAt: nowIso
+      };
+      const sanitized = Core.sanitizeDepositHold(merged);
+      if (!sanitized.ok) {
+        return { ok: false, status: 400, code: "VALIDATION_ERROR", error: sanitized.error };
+      }
+      const hold = sanitized.hold;
+      const nextList = Core.sanitizeDepositHoldsList(
+        existing ? current.map((h) => (h.id === hold.id ? hold : h)) : [hold, ...current]
+      );
+      const prevList = stateCache.depositHolds;
+      stateCache.depositHolds = nextList;
+      const saveRes = await upsertPmsMetaKey("deposit_holds_v1", { holds: nextList, updatedAt: nowIso }, existing ? "HOLD_UPDATE" : "HOLD_CREATE");
+      if (!saveRes || !saveRes.ok) {
+        stateCache.depositHolds = prevList;
+        if (saveRes && (saveRes.code === "FORBIDDEN" || saveRes.status === 403)) {
+          return {
+            ...saveRes,
+            error: "Cơ sở dữ liệu Supabase cần chạy thêm tệp cập nhật supabase/migrations/v2.6.0-deposit-waitlist-holds.sql để bật lưu đoàn chờ cọc."
+          };
+        }
+        return saveRes || { ok: false, code: "SERVER_ERROR", error: "Không thể lưu đoàn chờ cọc lên Supabase." };
+      }
+      return { ok: true, isUpdate: Boolean(existing), hold, depositHolds: stateCache.depositHolds };
+    }
+
+    async function deleteDepositHold(holdId) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền hủy đoàn chờ cọc." };
+      }
+      const current = Array.isArray(stateCache.depositHolds) ? stateCache.depositHolds.slice() : [];
+      const target = current.find((h) => h.id === holdId);
+      if (!target) {
+        return { ok: false, status: 404, code: "NOT_FOUND", error: "Không tìm thấy đoàn chờ cọc để hủy." };
+      }
+      const nowIso = new Date().toISOString();
+      const nextList = current.filter((h) => h.id !== holdId);
+      const prevList = stateCache.depositHolds;
+      stateCache.depositHolds = nextList;
+      const saveRes = await upsertPmsMetaKey("deposit_holds_v1", { holds: nextList, updatedAt: nowIso }, "HOLD_DELETE");
+      if (!saveRes || !saveRes.ok) {
+        stateCache.depositHolds = prevList;
+        return saveRes || { ok: false, code: "SERVER_ERROR", error: "Không thể xóa đoàn chờ cọc trên Supabase." };
+      }
+      return { ok: true, deletedId: holdId, depositHolds: stateCache.depositHolds };
+    }
+
+    async function promoteDepositHold(holdId) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền chốt cọc thành phòng." };
+      }
+      const target = (stateCache.depositHolds || []).find((h) => h.id === holdId);
+      if (!target) {
+        return { ok: false, status: 404, code: "NOT_FOUND", error: "Không tìm thấy đoàn chờ cọc để chốt phòng." };
+      }
+      const actor = (session && session.staffName) || "";
+      const built = Core.buildBookingsFromDepositHold(target, actor);
+      if (!built.ok) {
+        return { ok: false, status: 400, code: "VALIDATION_ERROR", error: built.error };
+      }
+      const rpcRes = await callRpc("pms_promote_deposit_hold", {
+        p_hold_id: holdId,
+        p_bookings: built.bookings,
+        p_actor_name: actor
+      });
+      if (!rpcRes || !rpcRes.ok) {
+        if (rpcRes && rpcRes.code === "HOLD_CONFLICT") {
+          await pullLatestFromCloud({ type: "conflict_refresh", force: true });
+        }
+        if (rpcRes && /pms_promote_deposit_hold|not found|404/i.test(String(rpcRes.error || rpcRes.code || ""))) {
+          return {
+            ...rpcRes,
+            error: "Cơ sở dữ liệu Supabase cần chạy tệp supabase/migrations/v2.6.0-deposit-waitlist-holds.sql để bật nút Chốt cọc 1 chạm."
+          };
+        }
+        return rpcRes || { ok: false, code: "SERVER_ERROR", error: "Không thể chốt cọc thành phòng trên máy chủ." };
+      }
+      if (Array.isArray(rpcRes.depositHolds)) {
+        stateCache.depositHolds = Core.sanitizeDepositHoldsList(rpcRes.depositHolds);
+      }
+      applyMutationCommit(rpcRes, { action: "HOLD_PROMOTE", bulkReplace: true });
+      return {
+        ...rpcRes,
+        bookings: stateCache.bookings,
+        depositHolds: stateCache.depositHolds
+      };
     }
 
     async function checkoutBooking(bookingId, opts = {}) {
@@ -2643,6 +2758,7 @@
       getStatus,
       getSnapshot,
       getBookings: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.bookings),
+      getDepositHolds: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.depositHolds),
       getAuditLogs: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.auditLogs),
       getAutoBackups: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.autoBackups),
       hasRollbackBackup: () => (getCurrentRole() === "housekeeping" ? false : stateCache.hasRollbackBackup),
@@ -2820,6 +2936,9 @@
       pullLatest: () => pullLatestFromCloud({ type: "manual_refresh", force: true }),
       saveBooking,
       deleteBooking,
+      saveDepositHold,
+      deleteDepositHold,
+      promoteDepositHold,
       inspectImportPreview,
       exportUnifiedBackup,
       restoreFromImport,

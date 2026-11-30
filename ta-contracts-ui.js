@@ -879,8 +879,11 @@
   const btnClose = dlg.querySelector("[data-ta-close]");
   if (btnClose) btnClose.onclick = () => dlg.close();
 
+  const btnNavContracts = document.getElementById("btn-ta-contracts");
+  if (btnNavContracts) btnNavContracts.addEventListener("click", () => open("agencies"));
+
   const btnNavAr = document.getElementById("btn-ta-ar");
-  if (btnNavAr) btnNavAr.addEventListener("click", () => open("queue"));
+  if (btnNavAr) btnNavAr.addEventListener("click", () => open("statements"));
 
   const btnOpenTaGroups = document.getElementById("btn-open-ta-groups");
   if (btnOpenTaGroups) {
