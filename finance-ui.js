@@ -27,6 +27,7 @@
   const {
     FINANCE_FUNDS,
     PAYMENT_METHODS,
+    PAYMENT_STAGES,
     REFUND_CATEGORIES,
     SHIFT_STATUSES,
     getVietnamTodayISO,
@@ -50,9 +51,26 @@
     generateSupplierPayablesCsvContent,
     generateShiftsCsvContent,
     generateShiftHandoverHtml,
+    isBankFundId,
     getFinanceFundById,
-    getPaymentMethodMeta
+    getPaymentMethodMeta,
+    getPaymentStageMeta
   } = Core;
+
+  function renderFundAccountPill(fundId) {
+    if (fundId === "bank_main") return '<span class="fin-acct-pill company">🏦 TK Công ty</span>';
+    if (fundId === "bank_reception") return '<span class="fin-acct-pill reception">📱 TK Lễ tân</span>';
+    if (fundId === "cash_frontdesk") return '<span class="fin-acct-pill cash">💵 Tiền mặt</span>';
+    return `<span class="fin-pill muted">${escapeHtml(getFinanceFundById(fundId).shortName)}</span>`;
+  }
+
+  function renderPaymentStagePill(tx) {
+    if (!tx || tx.txType !== "customer_payment") return "";
+    const meta = getPaymentStageMeta(tx.paymentStage);
+    if (!meta) return "";
+    const cls = meta.key === "full" ? "ok" : meta.key === "checkout" ? "info" : "amber";
+    return `<span class="fin-pill ${cls}">${escapeHtml(meta.shortLabel)}</span>`;
+  }
 
   const uiState = {
     currentBookingId: null,
@@ -466,49 +484,98 @@
       : "";
 
     const inlineFormHtml = renderBookingInlineForm(booking, summary, isManager);
+    const canConfirmAccount = can("finance:reconcile");
+    const byFund = summary.paidByFund || { bank_main: 0, bank_reception: 0, cash_frontdesk: 0, unassigned_legacy: 0 };
+    const confirmSummaryPill = summary.totalPaymentTxCount === 0
+      ? '<span class="fin-pill muted">Chưa có đợt thanh toán</span>'
+      : summary.unconfirmedTxCount === 0
+        ? `<span class="fin-pill ok" id="fin-bk-confirm-status">✓ QL đã xác nhận đủ ${summary.confirmedTxCount}/${summary.totalPaymentTxCount} đợt</span>`
+        : `<span class="fin-pill amber" id="fin-bk-confirm-status">⏳ Còn ${summary.unconfirmedTxCount}/${summary.totalPaymentTxCount} đợt chờ QL xác nhận vào TK</span>`;
+
+    const accountSplitHtml = `
+      <div class="fin-acct-split-bar" id="fin-bk-account-split">
+        <div class="fin-acct-split-head">
+          <span class="fin-acct-split-title">💳 Tiền khách chuyển vào tài khoản nào</span>
+          ${confirmSummaryPill}
+        </div>
+        <div class="fin-acct-split-grid">
+          <div class="fin-acct-tile company">
+            <span class="fin-acct-tile-lbl">🏦 Tài khoản công ty</span>
+            <strong class="fin-acct-tile-val" id="fin-bk-fund-bank_main">${escapeHtml(formatVND(byFund.bank_main || 0))}</strong>
+          </div>
+          <div class="fin-acct-tile reception">
+            <span class="fin-acct-tile-lbl">📱 Tài khoản lễ tân</span>
+            <strong class="fin-acct-tile-val" id="fin-bk-fund-bank_reception">${escapeHtml(formatVND(byFund.bank_reception || 0))}</strong>
+          </div>
+          <div class="fin-acct-tile cash">
+            <span class="fin-acct-tile-lbl">💵 Tiền mặt tại quầy</span>
+            <strong class="fin-acct-tile-val" id="fin-bk-fund-cash_frontdesk">${escapeHtml(formatVND(byFund.cash_frontdesk || 0))}</strong>
+          </div>
+        </div>
+      </div>
+    `;
 
     const txRowsHtml = summary.allTransactions.length > 0
       ? `<div class="fin-table-wrap">
           <table class="fin-tx-table">
             <thead>
               <tr>
-                <th>Mã CT</th>
-                <th>Ngày thực nhận</th>
-                <th>Loại / Hình thức</th>
-                <th>Quỹ</th>
+                <th>Chứng từ / Ngày</th>
+                <th>Đợt &amp; Tài khoản nhận</th>
                 <th class="num">Số tiền</th>
-                <th>Người thu / Duyệt</th>
-                <th>Ghi chú</th>
+                <th>Xác nhận vào TK</th>
+                <th>Người thu / Ghi chú</th>
               </tr>
             </thead>
             <tbody>
               ${summary.allTransactions.map((tx) => {
                 const isRef = tx.txType === "customer_refund";
                 const isLeg = tx.txType === "legacy_payment";
+                const isPay = tx.txType === "customer_payment";
                 const signedAmt = isRef ? -parseVND(tx.amount) : parseVND(tx.amount);
                 const typeBadge = isRef
                   ? '<span class="fin-pill warn">Hoàn tiền</span>'
                   : isLeg
                     ? '<span class="fin-pill amber">Chuyển tiếp</span>'
-                    : '<span class="fin-pill ok">Thu tiền</span>';
+                    : (renderPaymentStagePill(tx) || '<span class="fin-pill ok">Thu tiền</span>');
                 const dateDisplay = tx.receivedDate
-                  ? `${escapeHtml(formatDateVN(tx.receivedDate))}<div style="font-size:10.5px;color:var(--text-muted);">Ghi sổ: ${escapeHtml(formatDateTimeVN(tx.recordedAt))}</div>`
-                  : '<span class="fin-pill amber">Cần đối soát ngày</span>';
+                  ? `${escapeHtml(formatDateVN(tx.receivedDate))}`
+                  : '<span class="fin-pill amber">Chờ đối soát ngày</span>';
+                let confirmCellHtml = '<span class="fin-pill muted">—</span>';
+                if (isPay) {
+                  const statusEl = tx.reconciled
+                    ? `<span class="fin-pill ok">✓ Đã vào TK</span><div style="font-size:10px;color:var(--text-muted);margin-top:2px;">XN: ${escapeHtml(tx.reconciledBy || "QL")}</div>`
+                    : `<span class="fin-pill amber">⏳ Chờ QL XN</span>`;
+                  const btnEl = canConfirmAccount
+                    ? `<div style="margin-top:4px;"><button type="button" class="btn btn-sm ${tx.reconciled ? "" : "btn-success"}" data-fin-confirm-tx="${escapeHtml(tx.id)}" data-fin-confirm-next="${tx.reconciled ? "0" : "1"}">${tx.reconciled ? "Hủy XN" : "✓ Xác nhận vào TK"}</button></div>`
+                    : "";
+                  confirmCellHtml = `${statusEl}${btnEl}`;
+                } else if (isRef) {
+                  confirmCellHtml = `<span class="fin-pill info">✓ QL duyệt hoàn</span>`;
+                } else if (isLeg) {
+                  confirmCellHtml = tx.reconciled
+                    ? `<span class="fin-pill ok">✓ Đã đối soát</span>`
+                    : `<span class="fin-pill amber">Chờ đối soát</span>`;
+                }
+                const noteText = tx.reason ? `${tx.reason}${tx.note ? ` — ${tx.note}` : ""}` : (tx.note || "");
                 return `
-                  <tr>
+                  <tr data-fin-tx-row="${escapeHtml(tx.id)}">
                     <td>
                       <span class="fin-voucher-code">${escapeHtml(tx.voucherCode)}</span>
-                      ${tx.linkedVoucherCode ? `<div style="font-size:10.5px;color:var(--text-muted);">Gốc: ${escapeHtml(tx.linkedVoucherCode)}</div>` : ""}
+                      <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">${dateDisplay}</div>
+                      ${tx.linkedVoucherCode ? `<div style="font-size:10px;color:var(--text-muted);">Gốc: ${escapeHtml(tx.linkedVoucherCode)}</div>` : ""}
                     </td>
-                    <td>${dateDisplay}</td>
-                    <td>${typeBadge} <span style="font-size:11px;color:var(--text-secondary);">${escapeHtml(getPaymentMethodMeta(tx.paymentMethod).label)}</span></td>
-                    <td>${escapeHtml(getFinanceFundById(tx.fundId).shortName)}</td>
-                    <td class="num" style="font-weight:800; color:${isRef ? "var(--status-unpaid,#dc2626)" : "var(--status-paid,#15803d)"};">${escapeHtml(formatSignedVND(signedAmt))}</td>
                     <td>
-                      ${escapeHtml(tx.operator || "—")}
-                      ${tx.approvedBy ? `<div style="font-size:10.5px;color:var(--text-muted);">Duyệt: ${escapeHtml(tx.approvedBy)}</div>` : ""}
+                      <div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">${typeBadge} ${renderFundAccountPill(tx.fundId)}</div>
+                      <div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${escapeHtml(getPaymentMethodMeta(tx.paymentMethod).label)}</div>
                     </td>
-                    <td>${escapeHtml(tx.reason ? `${tx.reason}${tx.note ? ` — ${tx.note}` : ""}` : (tx.note || "—"))}</td>
+                    <td class="num" style="font-weight:800; white-space:nowrap; color:${isRef ? "var(--status-unpaid,#dc2626)" : "var(--status-paid,#15803d)"};">${escapeHtml(formatSignedVND(signedAmt))}</td>
+                    <td>${confirmCellHtml}</td>
+                    <td>
+                      <div style="font-weight:600; font-size:11.5px;">${escapeHtml(tx.operator || "—")}</div>
+                      ${tx.approvedBy ? `<div style="font-size:10.5px;color:var(--text-muted);">Duyệt: ${escapeHtml(tx.approvedBy)}</div>` : ""}
+                      ${noteText ? `<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(noteText)}</div>` : ""}
+                    </td>
                   </tr>
                 `;
               }).join("")}
@@ -558,10 +625,11 @@
           </span>
         </div>
       </div>
+      ${accountSplitHtml}
       ${servicesListHtml}
       ${adjustmentsListHtml}
       <div class="fin-panel-actions">
-        ${canCollect && !isCancelled ? `<button type="button" class="btn btn-sm btn-primary" id="btn-fin-open-collect" data-fin-panel-action="collect">+ Thu tiền / Cọc</button>` : ""}
+        ${canCollect && !isCancelled ? `<button type="button" class="btn btn-sm btn-primary" id="btn-fin-open-collect" data-fin-panel-action="collect">+ Thu tiền / Cọc / Check-out</button>` : ""}
         ${canWriteBooking && !isCancelled ? `<button type="button" class="btn btn-sm" id="btn-fin-open-service" data-fin-panel-action="service">+ Dịch vụ</button>` : ""}
         ${isManager && !isCancelled ? `<button type="button" class="btn btn-sm" id="btn-fin-open-adjust" data-fin-panel-action="adjust">± Điều chỉnh giá trị</button>` : ""}
         ${isManager && summary.netPaid > 0 ? `<button type="button" class="btn btn-sm" id="btn-fin-open-refund" data-fin-panel-action="refund">↩ Hoàn tiền</button>` : ""}
@@ -581,14 +649,21 @@
 
     if (mode === "collect") {
       const defaultAmt = summary.remaining > 0 ? formatNumberInput(summary.remaining) : "";
+      const defaultStage = summary.netPaid > 0 ? "checkout" : "deposit";
       return `
         <div class="fin-inline-form" id="fin-inline-collect-form">
           <div class="fin-inline-form-title">
-            <span>💰 Ghi nhận phiếu thu ${summary.isGroupSharedLedger ? `cho cả đoàn ${escapeHtml(summary.groupCodeDisplay)}` : `P.${escapeHtml(booking.roomId)}`}</span>
+            <span>💰 Ghi nhận đợt thanh toán ${summary.isGroupSharedLedger ? `cho cả đoàn ${escapeHtml(summary.groupCodeDisplay)}` : `P.${escapeHtml(booking.roomId)}`}</span>
             <button type="button" class="btn btn-sm" data-fin-panel-action="close">Đóng</button>
           </div>
           <div id="fin-inline-error" class="form-error"></div>
           <div class="form-grid-3">
+            <div class="field">
+              <label for="fin-pay-stage">Đợt thanh toán *</label>
+              <select id="fin-pay-stage" class="select">
+                ${Object.values(PAYMENT_STAGES).map((st) => `<option value="${escapeHtml(st.key)}" ${st.key === defaultStage ? "selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
+              </select>
+            </div>
             <div class="field">
               <label for="fin-pay-amount">Số tiền thu (VNĐ) *</label>
               <input id="fin-pay-amount" class="input" type="text" inputmode="numeric" value="${escapeHtml(defaultAmt)}" placeholder="VD: 3.000.000" />
@@ -597,28 +672,28 @@
               <label for="fin-pay-date">Ngày thực nhận (VN) *</label>
               <input id="fin-pay-date" class="input" type="date" value="${escapeHtml(todayVN)}" />
             </div>
+          </div>
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="fin-pay-fund">Tài khoản / Quỹ nhận tiền *</label>
+              <select id="fin-pay-fund" class="select">
+                ${FINANCE_FUNDS.filter((f) => !f.isLegacyBucket).map((f) => `<option value="${escapeHtml(f.id)}">${f.id === "bank_main" ? "🏦 " : f.id === "bank_reception" ? "📱 " : "💵 "}${escapeHtml(f.name)}</option>`).join("")}
+              </select>
+            </div>
             <div class="field">
               <label for="fin-pay-method">Hình thức thanh toán *</label>
               <select id="fin-pay-method" class="select">
                 ${PAYMENT_METHODS.map((m) => `<option value="${escapeHtml(m.key)}">${escapeHtml(m.label)}</option>`).join("")}
               </select>
             </div>
-          </div>
-          <div class="form-grid">
             <div class="field">
-              <label for="fin-pay-fund">Quỹ / Tài khoản nhận tiền *</label>
-              <select id="fin-pay-fund" class="select">
-                ${FINANCE_FUNDS.filter((f) => !f.isLegacyBucket).map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join("")}
-              </select>
-            </div>
-            <div class="field">
-              <label for="fin-pay-note">Ghi chú (số lệnh CK, đặt cọc đợt 1...)</label>
-              <input id="fin-pay-note" class="input" type="text" placeholder="VD: Cọc lần 1 qua VietinBank..." />
+              <label for="fin-pay-note">Ghi chú (mã GD, CK vào TK nào...)</label>
+              <input id="fin-pay-note" class="input" type="text" placeholder="VD: Khách CK cọc vào TK công ty / QR lễ tân..." />
             </div>
           </div>
           <div style="display:flex; justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-sm" data-fin-panel-action="close">Hủy</button>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-fin-submit-collect">✓ Xác nhận thu tiền</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-fin-submit-collect">✓ Lưu phiếu thu</button>
           </div>
         </div>
       `;
@@ -791,6 +866,7 @@
       const receivedDate = ($("fin-pay-date") && $("fin-pay-date").value) || getVietnamTodayISO();
       const paymentMethod = ($("fin-pay-method") && $("fin-pay-method").value) || "cash";
       const fundId = ($("fin-pay-fund") && $("fin-pay-fund").value) || getPaymentMethodMeta(paymentMethod).defaultFundId;
+      const paymentStage = ($("fin-pay-stage") && $("fin-pay-stage").value) || (summary.netPaid > 0 ? "checkout" : "deposit");
       const note = ($("fin-pay-note") && $("fin-pay-note").value.trim()) || "";
       payload = {
         txType: "customer_payment",
@@ -801,6 +877,7 @@
         amount,
         receivedDate,
         paymentMethod,
+        paymentStage,
         fundId,
         note,
         expectedBalance: summary.remaining,
@@ -965,7 +1042,7 @@
       groupCodeDisplay: summary.groupCodeDisplay || "",
       amount,
       receivedDate,
-      paymentMethod: fundId === "bank_main" ? "bank_transfer" : "cash",
+      paymentMethod: isBankFundId(fundId) ? "bank_transfer" : "cash",
       fundId,
       refundCategory,
       linkedTxId,
@@ -1065,6 +1142,7 @@
       search: ($("ar-filter-search") && $("ar-filter-search").value) || "",
       entityType: ($("ar-filter-entity") && $("ar-filter-entity").value) || "all",
       status: ($("ar-filter-status") && $("ar-filter-status").value) || "all",
+      fundId: ($("ar-filter-fund") && $("ar-filter-fund").value) || "all",
       dueFilter: uiState.arDueFilter || "all",
       asOfDate: ($("ar-filter-asof") && $("ar-filter-asof").value) || getVietnamTodayISO()
     };
@@ -1229,6 +1307,7 @@
     }
 
     const canCollect = can("finance:collect");
+    const canConfirmAccount = can("finance:reconcile");
     content.innerHTML = report.rows.map((row) => {
       const expanded = uiState.arExpandedKeys.has(row.entityKey);
       const quickOpen = uiState.arQuickCollectKey === row.entityKey;
@@ -1255,6 +1334,17 @@
                 ? `<span class="fin-pill muted">Hạn ${escapeHtml(formatDateVN(row.effectiveDueDate))}</span>`
                 : `<span class="fin-pill muted">Chưa xác định hạn</span>`)
         : "";
+      const byFund = row.paidByFund || {};
+      const acctBadges = [
+        byFund.bank_main > 0 ? `<span class="fin-acct-pill company">🏦 TK Công ty: ${escapeHtml(formatVND(byFund.bank_main))}</span>` : "",
+        byFund.bank_reception > 0 ? `<span class="fin-acct-pill reception">📱 TK Lễ tân: ${escapeHtml(formatVND(byFund.bank_reception))}</span>` : "",
+        byFund.cash_frontdesk > 0 ? `<span class="fin-acct-pill cash">💵 Tiền mặt: ${escapeHtml(formatVND(byFund.cash_frontdesk))}</span>` : ""
+      ].filter(Boolean).join(" ");
+      const confirmBadge = row.totalPaymentTxCount > 0
+        ? (row.unconfirmedTxCount === 0
+            ? `<span class="fin-pill ok">✓ Đã XN vào TK</span>`
+            : `<span class="fin-pill amber">⏳ Chờ QL XN (${row.unconfirmedTxCount} đợt)</span>`)
+        : "";
       const title = row.entityType === "group"
         ? `👥 Đoàn ${escapeHtml(row.groupCodeDisplay)} (${row.roomCount} phòng: ${escapeHtml(row.roomLabel)})`
         : `🚪 ${escapeHtml(row.roomLabel)} • ${escapeHtml(row.guestName)}`;
@@ -1268,6 +1358,7 @@
                 <span>${title}</span>
                 ${statusPill}
                 ${dueBadge}
+                ${confirmBadge}
                 ${row.hasLegacyNeedsReconcile ? '<span class="fin-pill amber">Chuyển tiếp – cần đối soát</span>' : ""}
                 ${row.openingIncludedLegacyPaid > 0 ? `<span class="fin-pill info">Đầu kỳ ${escapeHtml(formatVND(row.openingIncludedLegacyPaid))}</span>` : ""}
               </div>
@@ -1276,6 +1367,7 @@
                 ${row.tourName ? `• Tour: <strong>${escapeHtml(row.tourName)}</strong>` : `• ${escapeHtml(row.sourceName)}`}
                 • ${escapeHtml(formatDateVN(row.minCheckin))} → ${escapeHtml(formatDateVN(row.maxCheckout))}
               </div>
+              ${acctBadges ? `<div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">${acctBadges}</div>` : ""}
             </div>
             <div style="text-align:right; font-variant-numeric:tabular-nums; font-size:12px;">
               <div>Phải thu: <strong>${escapeHtml(formatVND(row.totalPayable))}</strong></div>
@@ -1302,22 +1394,44 @@
               ${row.transactions.length > 0 ? `
                 <div class="fin-table-wrap">
                   <table class="fin-tx-table">
-                    <thead><tr><th>Mã CT</th><th>Ngày thực nhận</th><th>Loại</th><th>Quỹ / Nguồn</th><th class="num">Số tiền</th><th>Người thao tác</th><th>Ghi chú / Căn cứ</th></tr></thead>
+                    <thead><tr><th>Mã CT</th><th>Ngày thực nhận</th><th>Đợt / Loại</th><th>Tài khoản nhận</th><th class="num">Số tiền</th><th>Xác nhận vào TK</th><th>Người thao tác / Ghi chú</th></tr></thead>
                     <tbody>
                       ${row.transactions.map((tx) => {
                         const isRef = tx.txType === "customer_refund";
+                        const isPay = tx.txType === "customer_payment";
                         const isOpeningLeg = tx.txType === "legacy_payment" && tx.legacyStatus === "reconciled_in_opening";
                         const amt = isRef ? -parseVND(tx.amount) : parseVND(tx.amount);
-                        const fundText = isOpeningLeg ? "Đã nằm trong số dư đầu kỳ" : getFinanceFundById(tx.fundId).shortName;
+                        const fundCell = isOpeningLeg
+                          ? '<span class="fin-pill info">Trong số dư đầu kỳ</span>'
+                          : renderFundAccountPill(tx.fundId);
+                        const typeCell = isRef
+                          ? '<span class="fin-pill warn">Hoàn tiền</span>'
+                          : isOpeningLeg
+                            ? '<span class="fin-pill info">Chuyển tiếp (Đầu kỳ)</span>'
+                            : tx.txType === "legacy_payment"
+                              ? '<span class="fin-pill amber">Chuyển tiếp</span>'
+                              : (renderPaymentStagePill(tx) || '<span class="fin-pill ok">Thu tiền</span>');
+                        let confirmCell = '<span class="fin-pill muted">—</span>';
+                        if (isPay) {
+                          confirmCell = tx.reconciled
+                            ? `<span class="fin-pill ok">✓ Đã vào TK</span><div style="font-size:10px;color:var(--text-muted);">${escapeHtml(tx.reconciledBy || "QL")}</div>`
+                            : `<span class="fin-pill amber">⏳ Chờ QL XN</span>`;
+                          if (canConfirmAccount) {
+                            confirmCell += `<div style="margin-top:3px;"><button type="button" class="btn btn-sm ${tx.reconciled ? "" : "btn-success"}" data-fin-confirm-tx="${escapeHtml(tx.id)}" data-fin-confirm-next="${tx.reconciled ? "0" : "1"}">${tx.reconciled ? "Hủy XN" : "✓ Xác nhận vào TK"}</button></div>`;
+                          }
+                        }
                         return `
                           <tr>
                             <td><span class="fin-voucher-code">${escapeHtml(tx.voucherCode)}</span></td>
                             <td>${tx.receivedDate ? escapeHtml(formatDateVN(tx.receivedDate)) : (isOpeningLeg ? '<span class="fin-pill info">Trong đầu kỳ</span>' : '<span class="fin-pill amber">Cần đối soát</span>')}</td>
-                            <td>${isRef ? '<span class="fin-pill warn">Hoàn tiền</span>' : isOpeningLeg ? '<span class="fin-pill info">Chuyển tiếp (Đầu kỳ)</span>' : tx.txType === "legacy_payment" ? '<span class="fin-pill amber">Chuyển tiếp</span>' : '<span class="fin-pill ok">Thu tiền</span>'}</td>
-                            <td>${escapeHtml(fundText)}</td>
+                            <td>${typeCell}</td>
+                            <td>${fundCell}</td>
                             <td class="num" style="font-weight:800;">${escapeHtml(formatSignedVND(amt))}</td>
-                            <td>${escapeHtml(tx.operator || "—")}</td>
-                            <td>${escapeHtml(tx.reconcileEvidence ? `Căn cứ: ${tx.reconcileEvidence}` : (tx.reason || tx.note || "—"))}</td>
+                            <td>${confirmCell}</td>
+                            <td>
+                              <div style="font-weight:600; font-size:11.5px;">${escapeHtml(tx.operator || "—")}</div>
+                              <div style="font-size:11px; color:var(--text-secondary);">${escapeHtml(tx.reconcileEvidence ? `Căn cứ: ${tx.reconcileEvidence}` : (tx.reason || tx.note || "—"))}</div>
+                            </td>
                           </tr>
                         `;
                       }).join("")}
@@ -1335,6 +1449,7 @@
   function renderArQuickCollectForm(row) {
     const todayVN = getVietnamTodayISO();
     const defaultAmt = row.remaining > 0 ? formatNumberInput(row.remaining) : "";
+    const defaultStage = row.netPaid > 0 ? "checkout" : "deposit";
     return `
       <div class="fin-inline-form" data-ar-qc-form="${escapeHtml(row.entityKey)}">
         <div class="fin-inline-form-title">
@@ -1343,6 +1458,12 @@
         </div>
         <div class="form-grid-3">
           <div class="field">
+            <label>Đợt thanh toán *</label>
+            <select class="select" data-qc-field="stage">
+              ${Object.values(PAYMENT_STAGES).map((st) => `<option value="${escapeHtml(st.key)}" ${st.key === defaultStage ? "selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
             <label>Số tiền (VNĐ) *</label>
             <input class="input" data-qc-field="amount" type="text" inputmode="numeric" value="${escapeHtml(defaultAmt)}" />
           </div>
@@ -1350,14 +1471,14 @@
             <label>Ngày thực nhận (VN) *</label>
             <input class="input" data-qc-field="date" type="date" value="${escapeHtml(todayVN)}" />
           </div>
+        </div>
+        <div class="form-grid-3">
           <div class="field">
-            <label>Quỹ nhận *</label>
+            <label>Tài khoản / Quỹ nhận *</label>
             <select class="select" data-qc-field="fundId">
-              ${FINANCE_FUNDS.filter((f) => !f.isLegacyBucket).map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join("")}
+              ${FINANCE_FUNDS.filter((f) => !f.isLegacyBucket).map((f) => `<option value="${escapeHtml(f.id)}">${f.id === "bank_main" ? "🏦 " : f.id === "bank_reception" ? "📱 " : "💵 "}${escapeHtml(f.name)}</option>`).join("")}
             </select>
           </div>
-        </div>
-        <div class="form-grid">
           <div class="field">
             <label>Hình thức</label>
             <select class="select" data-qc-field="method">
@@ -1366,7 +1487,7 @@
           </div>
           <div class="field">
             <label>Ghi chú</label>
-            <input class="input" data-qc-field="note" type="text" placeholder="VD: Khách thanh toán tại quầy..." />
+            <input class="input" data-qc-field="note" type="text" placeholder="VD: Khách CK thanh toán check-out..." />
           </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:8px;">
@@ -1673,7 +1794,7 @@
               const pillCls = isTransfer ? "info" : (isRefund || isSupplier) ? "warn" : isAdj ? "amber" : "ok";
               const fundCol = isTransfer
                 ? `<strong>${escapeHtml(t.fromFundName)} → ${escapeHtml(t.toFundName)}</strong>`
-                : escapeHtml(t.fundName);
+                : renderFundAccountPill(t.fundId);
               const amtDisplay = isTransfer
                 ? escapeHtml(formatVND(t.amount))
                 : (isRefund || isSupplier)
@@ -1686,6 +1807,7 @@
                 : t.bookingId
                   ? `<button type="button" class="fin-link-btn" data-fin-jump-booking="${escapeHtml(t.bookingId)}">${t.groupCodeDisplay ? `Đoàn ${escapeHtml(t.groupCodeDisplay)}` : escapeHtml(t.roomLabel)} • ${escapeHtml(t.guestName)}</button>`
                   : (t.note || t.reason ? escapeHtml(t.reason || t.note) : "—");
+              const stagePill = renderPaymentStagePill(t);
               return `
                 <tr data-cb-voucher="${escapeHtml(t.voucherCode)}">
                   <td>
@@ -1696,7 +1818,7 @@
                     ${t.receivedDate ? escapeHtml(formatDateVN(t.receivedDate)) : "—"}
                     <div style="font-size:10.5px;color:var(--text-muted);">Ghi: ${escapeHtml(formatDateTimeVN(t.recordedAt))}</div>
                   </td>
-                  <td><span class="fin-pill ${pillCls}">${escapeHtml(t.txTypeLabel)}</span></td>
+                  <td><span class="fin-pill ${pillCls}">${escapeHtml(t.txTypeLabel)}</span>${stagePill ? `<div style="margin-top:3px;">${stagePill}</div>` : ""}</td>
                   <td>${fundCol}</td>
                   <td>
                     ${linkedCol}
@@ -1709,7 +1831,7 @@
                   </td>
                   <td>
                     <button type="button" class="btn btn-sm ${t.reconciled ? "btn-success" : ""}" data-cb-toggle-rec="${escapeHtml(t.id)}" data-cb-rec-next="${t.reconciled ? "0" : "1"}">
-                      ${t.reconciled ? "✓ Đã đối chiếu" : "Chưa đối chiếu"}
+                      ${t.reconciled ? "✓ Đã xác nhận" : "Chưa xác nhận"}
                     </button>
                   </td>
                 </tr>
@@ -1735,19 +1857,23 @@
       .map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join("");
 
     if (uiState.cbDrawer === "transfer") {
+      const recBal = report.activeFunds.find((f) => f.id === "bank_reception")?.closingBalance || 0;
       drawer.innerHTML = `
         <div class="fin-inline-form-title" style="margin-bottom:8px;">
-          <span>⇄ Chuyển quỹ nội bộ (Tiền mặt ↔ Ngân hàng — không ảnh hưởng công nợ khách)</span>
-          <button type="button" class="btn btn-sm" data-cb-close-drawer="1">Đóng</button>
+          <span>⇄ Chuyển tiền nội bộ giữa các tài khoản / quỹ (không ảnh hưởng công nợ khách)</span>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="btn-cb-preset-rec-to-company" data-rec-bal="${recBal}">📱 Nộp TK Lễ tân → 🏦 TK Công ty${recBal > 0 ? ` (${escapeHtml(formatVND(recBal))})` : ""}</button>
+            <button type="button" class="btn btn-sm" data-cb-close-drawer="1">Đóng</button>
+          </div>
         </div>
         <div id="cb-drawer-error" class="form-error"></div>
         <div class="form-grid-3">
           <div class="field">
-            <label for="cb-trf-from">Từ quỹ *</label>
+            <label for="cb-trf-from">Từ tài khoản / quỹ *</label>
             <select id="cb-trf-from" class="select">${activeFundOptions}</select>
           </div>
           <div class="field">
-            <label for="cb-trf-to">Sang quỹ *</label>
+            <label for="cb-trf-to">Sang tài khoản / quỹ *</label>
             <select id="cb-trf-to" class="select">
               ${FINANCE_FUNDS.filter((f) => !f.isLegacyBucket).map((f, i) => `<option value="${escapeHtml(f.id)}" ${i === 1 ? "selected" : ""}>${escapeHtml(f.name)}</option>`).join("")}
             </select>
@@ -1763,8 +1889,8 @@
             <input id="cb-trf-date" class="input" type="date" value="${escapeHtml(todayVN)}" />
           </div>
           <div class="field">
-            <label for="cb-trf-note">Ghi chú (nộp tiền mặt vào ngân hàng...)</label>
-            <input id="cb-trf-note" class="input" type="text" placeholder="VD: Nộp tiền mặt ca sáng vào TK VietinBank..." />
+            <label for="cb-trf-note">Ghi chú (nộp từ TK lễ tân / tiền mặt sang TK công ty...)</label>
+            <input id="cb-trf-note" class="input" type="text" placeholder="VD: Lễ tân chuyển tiền cọc khách về TK Công ty..." />
           </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
@@ -1811,6 +1937,7 @@
     } else if (uiState.cbDrawer === "reconcile") {
       const cashBal = report.activeFunds.find((f) => f.id === "cash_frontdesk")?.closingBalance || 0;
       const bankBal = report.activeFunds.find((f) => f.id === "bank_main")?.closingBalance || 0;
+      const recBankBal = report.activeFunds.find((f) => f.id === "bank_reception")?.closingBalance || 0;
       drawer.innerHTML = `
         <div class="fin-inline-form-title" style="margin-bottom:8px;">
           <span>✓ Đối chiếu tiền thực đếm / sao kê ngân hàng (ghi nhận chênh lệch, KHÔNG tự tạo phiếu bù)</span>
@@ -1818,7 +1945,7 @@
         </div>
         <div id="cb-drawer-error" class="form-error"></div>
         <div style="font-size:12px; color:var(--text-secondary); margin-bottom:8px;">
-          Số dư theo sổ hiện tại: Tiền mặt <strong>${escapeHtml(formatVND(cashBal))}</strong> • Ngân hàng <strong>${escapeHtml(formatVND(bankBal))}</strong>
+          Số dư theo sổ hiện tại: Tiền mặt <strong>${escapeHtml(formatVND(cashBal))}</strong> • TK Công ty <strong>${escapeHtml(formatVND(bankBal))}</strong> • TK Lễ tân <strong>${escapeHtml(formatVND(recBankBal))}</strong>
         </div>
         <div class="form-grid-3">
           <div class="field">
@@ -2485,7 +2612,7 @@
         receivedDate: paymentDate,
         paymentDate,
         fundId,
-        paymentMethod: fundId === "bank_main" ? "bank_transfer" : "cash",
+        paymentMethod: isBankFundId(fundId) ? "bank_transfer" : "cash",
         note,
         expectedRemaining: inv.allTimeRemainingAmount,
         idempotencyKey: makeIdempotencyKey("spay")
@@ -3871,7 +3998,7 @@
     });
 
     // Receivables filters & tabs
-    ["ar-filter-search", "ar-filter-entity", "ar-filter-status", "ar-filter-asof"].forEach((id) => {
+    ["ar-filter-search", "ar-filter-entity", "ar-filter-status", "ar-filter-fund", "ar-filter-asof"].forEach((id) => {
       const el = $(id);
       if (el) el.addEventListener(id === "ar-filter-search" ? "input" : "change", renderReceivables);
     });
@@ -3939,7 +4066,38 @@
       }
       if (e.target && e.target.id === "fin-pay-method") {
         const fundSel = $("fin-pay-fund");
-        if (fundSel) fundSel.value = getPaymentMethodMeta(e.target.value).defaultFundId;
+        if (fundSel) {
+          const defFund = getPaymentMethodMeta(e.target.value).defaultFundId;
+          // Preserve bank_reception when choosing a bank payment method!
+          if (!(isBankFundId(defFund) && isBankFundId(fundSel.value))) {
+            fundSel.value = defFund;
+          }
+        }
+      }
+      if (e.target && e.target.id === "fin-pay-fund") {
+        const methodSel = $("fin-pay-method");
+        if (methodSel) {
+          if (isBankFundId(e.target.value) && methodSel.value === "cash") methodSel.value = "bank_transfer";
+          else if (e.target.value === "cash_frontdesk" && methodSel.value !== "cash") methodSel.value = "cash";
+        }
+      }
+      if (e.target && e.target.matches('[data-qc-field="fundId"]')) {
+        const formEl = e.target.closest("[data-ar-qc-form]");
+        const methodSel = formEl && formEl.querySelector('[data-qc-field="method"]');
+        if (methodSel) {
+          if (isBankFundId(e.target.value) && methodSel.value === "cash") methodSel.value = "bank_transfer";
+          else if (e.target.value === "cash_frontdesk" && methodSel.value !== "cash") methodSel.value = "cash";
+        }
+      }
+      if (e.target && e.target.matches('[data-qc-field="method"]')) {
+        const formEl = e.target.closest("[data-ar-qc-form]");
+        const fundSel = formEl && formEl.querySelector('[data-qc-field="fundId"]');
+        if (fundSel) {
+          const defFund = getPaymentMethodMeta(e.target.value).defaultFundId;
+          if (!(isBankFundId(defFund) && isBankFundId(fundSel.value))) {
+            fundSel.value = defFund;
+          }
+        }
       }
       if (e.target && e.target.matches("[data-leg-resolution]")) {
         const row = e.target.closest("[data-legacy-verify-row]");
@@ -4109,6 +4267,27 @@
         return;
       }
 
+      // Manager 1-click confirm payment received into target account (Booking panel & Receivables)
+      if (btn.dataset.finConfirmTx) {
+        const txId = btn.dataset.finConfirmTx;
+        const nextRec = btn.dataset.finConfirmNext === "1";
+        const res = await store.reconcileFinanceTransaction(txId, { reconciled: nextRec });
+        if (res && res.ok) {
+          showToast(
+            nextRec
+              ? "✓ Đã xác nhận tiền đã vào tài khoản thành công."
+              : "Đã hủy trạng thái xác nhận vào tài khoản.",
+            "success"
+          );
+          notifyHostUI();
+          if (uiState.currentBookingId) renderBookingFinancePanel(uiState.currentBookingId);
+          refreshOpenModals();
+        } else {
+          showToast((res && res.error) || "Không thể cập nhật xác nhận thanh toán.", "error");
+        }
+        return;
+      }
+
       // In-Booking Panel actions
       if (btn.dataset.finPanelAction) {
         const act = btn.dataset.finPanelAction;
@@ -4183,7 +4362,8 @@
         const amount = parseVND(formEl.querySelector('[data-qc-field="amount"]').value);
         const receivedDate = formEl.querySelector('[data-qc-field="date"]').value || getVietnamTodayISO();
         const fundId = formEl.querySelector('[data-qc-field="fundId"]').value || "cash_frontdesk";
-        const paymentMethod = formEl.querySelector('[data-qc-field="method"]').value || "cash";
+        const paymentMethod = formEl.querySelector('[data-qc-field="method"]').value || (isBankFundId(fundId) ? "bank_transfer" : "cash");
+        const paymentStage = (formEl.querySelector('[data-qc-field="stage"]') && formEl.querySelector('[data-qc-field="stage"]').value) || (row.netPaid > 0 ? "checkout" : "deposit");
         const note = formEl.querySelector('[data-qc-field="note"]').value.trim();
         if (amount <= 0) {
           showToast("Số tiền thu phải lớn hơn 0 đ.", "error");
@@ -4199,6 +4379,7 @@
           amount,
           receivedDate,
           paymentMethod,
+          paymentStage,
           fundId,
           note,
           expectedBalance: row.remaining,
@@ -4249,6 +4430,16 @@
       }
 
       // Cashbook actions
+      if (btn.id === "btn-cb-preset-rec-to-company") {
+        if ($("cb-trf-from")) $("cb-trf-from").value = "bank_reception";
+        if ($("cb-trf-to")) $("cb-trf-to").value = "bank_main";
+        const bal = parseVND(btn.dataset.recBal || 0);
+        if ($("cb-trf-amount") && bal > 0) $("cb-trf-amount").value = formatNumberInput(bal);
+        if ($("cb-trf-note") && !$("cb-trf-note").value.trim()) {
+          $("cb-trf-note").value = "Lễ tân nộp tiền khách chuyển khoản về Tài khoản công ty";
+        }
+        return;
+      }
       if (btn.dataset.cbCloseDrawer) {
         uiState.cbDrawer = null;
         renderCashbook();

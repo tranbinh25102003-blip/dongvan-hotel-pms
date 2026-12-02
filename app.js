@@ -114,6 +114,8 @@
     filters: { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all" },
     activeChannelKey: "booking",
     activePayStatus: "deposit",
+    activeInitialFundId: "",
+    initStageManuallySet: false,
     activeDormDate: null,
     dormSelectedSlots: [],
     editingBookingRevision: null,
@@ -1054,6 +1056,33 @@
     saveDraft();
   }
 
+  function syncPcInitialPaymentDestBox() {
+    const box = $("pc-initial-payment-dest-box");
+    if (!box) return;
+    const isNew = !$("field-booking-id").value;
+    const total = parseVND($("field-total-amount").value);
+    const paid = parseVND($("field-paid-amount").value);
+    const shouldShow = isNew && paid > 0;
+    box.style.display = shouldShow ? "flex" : "none";
+    if (!shouldShow) {
+      box.classList.remove("missing-selection");
+      return;
+    }
+    const stageSel = $("field-init-pay-stage");
+    const stageBadge = $("pc-init-stage-badge");
+    if (stageSel && !state.initStageManuallySet) {
+      stageSel.value = (total > 0 && paid >= total) ? "full" : "deposit";
+    }
+    if (stageBadge && stageSel) {
+      const meta = Core.getPaymentStageMeta(stageSel.value);
+      stageBadge.textContent = meta ? meta.label : "Đợt 1 — Đặt cọc";
+    }
+    box.querySelectorAll(".pay-dest-btn[data-init-fund]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.initFund === state.activeInitialFundId);
+    });
+    if (state.activeInitialFundId) box.classList.remove("missing-selection");
+  }
+
   function updatePaymentPreview() {
     const total = parseVND($("field-total-amount").value), paid = parseVND($("field-paid-amount").value);
     const overpaid = total > 0 && paid > total;
@@ -1068,6 +1097,7 @@
     state.activePayStatus = total > 0 && paid >= total ? "paid" : paid > 0 ? "deposit" : "unpaid";
     document.querySelectorAll(".pay-tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.pay === state.activePayStatus));
     syncPcVatDisplay();
+    syncPcInitialPaymentDestBox();
   }
 
   function updateRoomSpecificFields() {
@@ -2210,6 +2240,9 @@
       if (!prefill && draft) showToast("Đã khôi phục bản nháp chưa lưu của phòng này");
     }
 
+    state.activeInitialFundId = "";
+    state.initStageManuallySet = false;
+    if ($("field-init-pay-note")) $("field-init-pay-note").value = "";
     updateRoomSpecificFields();
     updateNightsDisplay();
     updatePaymentPreview();
@@ -2257,6 +2290,27 @@
         sourceName = tourName ? `Zalo ${tourName}` : "Zalo";
       }
 
+      const paidVal = parseVND($("field-paid-amount").value);
+      let initialFundId;
+      let initialPaymentMethod;
+      let initialPaymentStage;
+      let initialPaymentNote;
+      if (!existingId && paidVal > 0) {
+        if (!state.activeInitialFundId) {
+          const box = $("pc-initial-payment-dest-box");
+          if (box) {
+            box.classList.add("missing-selection");
+            box.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+          showFormError("Vui lòng chọn tài khoản nhận tiền (Tài khoản công ty, Tài khoản lễ tân hoặc Tiền mặt tại quầy) cho khoản đặt cọc / thanh toán.");
+          return;
+        }
+        initialFundId = state.activeInitialFundId;
+        initialPaymentMethod = Core.isBankFundId(initialFundId) ? "bank_transfer" : "cash";
+        initialPaymentStage = ($("field-init-pay-stage") && $("field-init-pay-stage").value) || "deposit";
+        initialPaymentNote = ($("field-init-pay-note") && $("field-init-pay-note").value.trim()) || "";
+      }
+
       const payload = {
         id: existingId,
         roomId,
@@ -2274,6 +2328,7 @@
         includeVat: $("field-include-vat").checked,
         preVatAmount: $("field-include-vat").checked ? $("field-pre-vat-amount").value : $("field-total-amount").value,
         paidAmount: $("field-paid-amount").value,
+        ...(initialFundId ? { initialFundId, initialPaymentMethod, initialPaymentStage, initialPaymentNote } : {}),
         depositDueDate: ($("field-deposit-due-date") && $("field-deposit-due-date").value) || "",
         paymentDueDate: ($("field-payment-due-date") && $("field-payment-due-date").value) || "",
         paymentStatus: state.activePayStatus,
@@ -5007,6 +5062,19 @@
     $("field-checkout").addEventListener("change", () => { updateNightsDisplay(); saveDraft(); });
     $("field-booking-code").addEventListener("input", renderModalGroupSummary);
     document.querySelectorAll(".pay-tab").forEach((tab) => tab.addEventListener("click", () => { setPaymentStatusTab(tab.dataset.pay, true); saveDraft(); }));
+    document.querySelectorAll(".pay-dest-btn[data-init-fund]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeInitialFundId = btn.dataset.initFund || "";
+        showFormError("");
+        syncPcInitialPaymentDestBox();
+      });
+    });
+    if ($("field-init-pay-stage")) {
+      $("field-init-pay-stage").addEventListener("change", () => {
+        state.initStageManuallySet = true;
+        syncPcInitialPaymentDestBox();
+      });
+    }
     [$("field-total-amount"), $("field-paid-amount")].forEach((inp) => {
       inp.addEventListener("input", () => {
         const raw = parseVND(inp.value);

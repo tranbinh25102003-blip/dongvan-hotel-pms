@@ -1482,6 +1482,44 @@
       } else {
         await pullLatestFromCloud({ type: "local_commit" });
       }
+      const createdPaid = !existing && rpcRes.booking ? Core.parseVND(rpcRes.booking.paidAmount) : 0;
+      if (createdPaid > 0 && payload && payload.initialFundId && !payload.skipInitialLedger) {
+        const initFundId = Core.FINANCE_FUNDS.some((f) => f.id === payload.initialFundId && !f.isLegacyBucket)
+          ? payload.initialFundId
+          : "cash_frontdesk";
+        const initMethod = payload.initialPaymentMethod
+          || (Core.isBankFundId(initFundId) ? "bank_transfer" : "cash");
+        const totalAmt = Core.parseVND(rpcRes.booking.totalAmount);
+        const initStage = Core.PAYMENT_STAGES[payload.initialPaymentStage]
+          ? payload.initialPaymentStage
+          : (totalAmt > 0 && createdPaid >= totalAmt ? "full" : "deposit");
+        const stageLbl = Core.getPaymentStageMeta(initStage)?.shortLabel || "Đặt cọc";
+        const initNote = Core.sanitizeText(payload.initialPaymentNote, 300)
+          || `${stageLbl} khi tạo đơn P.${room ? room.name : rec.roomId} (${rec.guestName})`;
+        const normCode = Core.normalizeGroupCode(rec.bookingCode);
+        const grpMembers = normCode ? stateCache.bookings.filter((b) => Core.normalizeGroupCode(b.bookingCode) === normCode) : [];
+        const isGrp = grpMembers.length >= 2;
+        await callRpc("pms_finance_record_tx", {
+          p_payload: {
+            txType: "customer_payment",
+            entityType: isGrp ? "group" : "booking",
+            bookingId: rpcRes.booking.id,
+            groupCode: normCode || "",
+            guestName: rec.guestName || "",
+            roomLabel: room ? `P.${room.name}` : `P.${rec.roomId}`,
+            amount: createdPaid,
+            fundId: initFundId,
+            paymentMethod: initMethod,
+            paymentStage: initStage,
+            receivedDate: Core.getVietnamTodayISO(),
+            note: initNote,
+            allowOverpay: true
+          },
+          p_idempotency_key: `init_pay_${rpcRes.booking.id}`
+        }).then((txRes) => {
+          if (txRes && txRes.ok) applyMutationCommit(txRes, { action: "FINANCE_TX" });
+        }).catch(() => {});
+      }
       return { ...rpcRes, bookings: stateCache.bookings };
     }
 

@@ -111,6 +111,9 @@
     bookingIdempotencyKey: null,
     bookingChannelKey: "booking",
     bookingPayStatus: "deposit",
+    bookingInitFundId: "",
+    bookingInitStageManual: false,
+    mobileCollectOpen: false,
     bookingConflictBooking: null,
     bookingConfirmationPdf: null,
     copiedBooking: null,
@@ -584,6 +587,35 @@
                 <input id="m-f-paid" class="m-input" type="text" inputmode="numeric" placeholder="0" />
               </div>
             </div>
+            <div id="m-initial-payment-dest-box" class="pay-dest-box" style="display:none;">
+              <div class="pay-dest-head">
+                <span class="pay-dest-title">💳 Tiền vào tài khoản nào *</span>
+                <span id="m-init-stage-badge" class="fin-pill info">Đợt 1 — Đặt cọc</span>
+              </div>
+              <div class="pay-dest-grid" role="group" aria-label="Chọn tài khoản nhận tiền">
+                <button type="button" class="pay-dest-btn" data-m-init-fund="bank_main">
+                  <span class="pay-dest-ico">🏦</span>
+                  <span class="pay-dest-lbl">TK Công ty</span>
+                </button>
+                <button type="button" class="pay-dest-btn" data-m-init-fund="bank_reception">
+                  <span class="pay-dest-ico">📱</span>
+                  <span class="pay-dest-lbl">TK Lễ tân</span>
+                </button>
+                <button type="button" class="pay-dest-btn" data-m-init-fund="cash_frontdesk">
+                  <span class="pay-dest-ico">💵</span>
+                  <span class="pay-dest-lbl">Tiền mặt</span>
+                </button>
+              </div>
+              <div class="pay-dest-sub-row">
+                <select id="m-f-init-stage" class="m-input" aria-label="Đợt thanh toán">
+                  <option value="deposit">Đợt 1 — Đặt cọc</option>
+                  <option value="full">Thanh toán 100%</option>
+                  <option value="checkout">Đợt 2 — Check-out</option>
+                  <option value="other">Thu bổ sung</option>
+                </select>
+                <input id="m-f-init-note" class="m-input" type="text" placeholder="Ghi chú CK / mã GD..." />
+              </div>
+            </div>
             <div class="vat-box" id="m-vat-box">
               <label class="vat-toggle-row" for="m-f-include-vat">
                 <span class="vat-toggle-left">
@@ -609,6 +641,9 @@
             </div>
             <button id="m-bk-mark-paid" type="button" class="m-btn m-btn-success m-btn-block" style="display:none;">✓ Điền thu đủ 100%</button>
           </div>
+
+          <!-- Existing Booking: Payment Accounts Breakdown + Installments + Manager Confirmation -->
+          <div id="m-booking-payment-accounts-panel" class="m-pay-acct-panel" style="display:none;"></div>
 
           <!-- Live Group Summary & Lump-Sum Payment Allocation -->
           <div id="m-group-summary-box" class="m-group-box" style="display:none;">
@@ -1988,6 +2023,175 @@
     saveMobileDraft();
   }
 
+  function syncMobileInitialPaymentDestBox() {
+    const box = $("m-initial-payment-dest-box");
+    if (!box) return;
+    const isNew = !mState.editingBookingId;
+    const total = parseVND($("m-f-total").value);
+    const paid = parseVND($("m-f-paid").value);
+    const shouldShow = isNew && paid > 0;
+    box.style.display = shouldShow ? "flex" : "none";
+    if (!shouldShow) {
+      box.classList.remove("missing-selection");
+      return;
+    }
+    const stageSel = $("m-f-init-stage");
+    const stageBadge = $("m-init-stage-badge");
+    if (stageSel && !mState.bookingInitStageManual) {
+      stageSel.value = (total > 0 && paid >= total) ? "full" : "deposit";
+    }
+    if (stageBadge && stageSel) {
+      const meta = Core.getPaymentStageMeta(stageSel.value);
+      stageBadge.textContent = meta ? meta.label : "Đợt 1 — Đặt cọc";
+    }
+    box.querySelectorAll(".pay-dest-btn[data-m-init-fund]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mInitFund === mState.bookingInitFundId);
+    });
+    if (mState.bookingInitFundId) box.classList.remove("missing-selection");
+  }
+
+  function renderMobileBookingPaymentAccountsPanel(bookingId) {
+    const panel = $("m-booking-payment-accounts-panel");
+    if (!panel) return;
+    if (!bookingId || !mCan("finance:ar_read")) {
+      panel.style.display = "none";
+      panel.innerHTML = "";
+      return;
+    }
+    const bookings = getBookings();
+    const booking = bookings.find((b) => b.id === bookingId);
+    const fState = typeof client.getFinanceState === "function" ? client.getFinanceState() : null;
+    if (!booking || !fState) {
+      panel.style.display = "none";
+      panel.innerHTML = "";
+      return;
+    }
+    const summary = Core.computeBookingFinancialSummary(booking, bookings, fState);
+    if (!summary) {
+      panel.style.display = "none";
+      panel.innerHTML = "";
+      return;
+    }
+    const byFund = summary.paidByFund || { bank_main: 0, bank_reception: 0, cash_frontdesk: 0 };
+    const canCollect = mCan("finance:collect") && !Core.isBookingCancelled(booking);
+    const canConfirm = mCan("finance:reconcile");
+    const confirmBadge = summary.totalPaymentTxCount === 0
+      ? '<span class="fin-pill muted">Chưa có đợt TT</span>'
+      : summary.unconfirmedTxCount === 0
+        ? `<span class="fin-pill ok">✓ QL đã XN đủ ${summary.confirmedTxCount}/${summary.totalPaymentTxCount}</span>`
+        : `<span class="fin-pill amber">⏳ Chờ QL XN (${summary.unconfirmedTxCount}/${summary.totalPaymentTxCount})</span>`;
+    const defaultAmt = summary.remaining > 0 ? formatNumberInput(summary.remaining) : "";
+    const defaultStage = summary.netPaid > 0 ? "checkout" : "deposit";
+    const todayVN = Core.getVietnamTodayISO();
+
+    const collectFormHtml = (mState.mobileCollectOpen && canCollect) ? `
+      <div class="m-pay-collect-form" id="m-pay-collect-form">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <strong style="font-size:12.5px;">💰 Ghi nhận đợt thanh toán</strong>
+          <button type="button" class="m-btn" style="min-height:30px; font-size:12px;" data-m-fin-toggle-collect="0">Đóng</button>
+        </div>
+        <div class="m-grid-2">
+          <div class="m-field">
+            <label for="m-fin-stage">Đợt thanh toán *</label>
+            <select id="m-fin-stage" class="m-input">
+              ${Object.values(Core.PAYMENT_STAGES).map((st) => `<option value="${escapeHtml(st.key)}" ${st.key === defaultStage ? "selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="m-field">
+            <label for="m-fin-amount">Số tiền (VNĐ) *</label>
+            <input id="m-fin-amount" class="m-input" type="text" inputmode="numeric" value="${escapeHtml(defaultAmt)}" placeholder="0" />
+          </div>
+        </div>
+        <div class="m-field">
+          <label for="m-fin-fund">Tài khoản nhận tiền *</label>
+          <select id="m-fin-fund" class="m-input">
+            ${Core.FINANCE_FUNDS.filter((f) => !f.isLegacyBucket).map((f) => `<option value="${escapeHtml(f.id)}">${f.id === "bank_main" ? "🏦 " : f.id === "bank_reception" ? "📱 " : "💵 "}${escapeHtml(f.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="m-grid-2">
+          <div class="m-field">
+            <label for="m-fin-date">Ngày thực nhận</label>
+            <input id="m-fin-date" class="m-input" type="date" value="${escapeHtml(todayVN)}" />
+          </div>
+          <div class="m-field">
+            <label for="m-fin-note">Ghi chú / Mã GD</label>
+            <input id="m-fin-note" class="m-input" type="text" placeholder="CK check-out..." />
+          </div>
+        </div>
+        <button type="button" class="m-btn m-btn-primary m-btn-block" id="m-btn-submit-fin-collect">✓ Lưu phiếu thu</button>
+      </div>
+    ` : "";
+
+    const txItemsHtml = summary.allTransactions.length > 0
+      ? summary.allTransactions.map((tx) => {
+          const isRef = tx.txType === "customer_refund";
+          const isPay = tx.txType === "customer_payment";
+          const stageMeta = isPay ? Core.getPaymentStageMeta(tx.paymentStage) : null;
+          const stagePill = isRef
+            ? '<span class="fin-pill warn">Hoàn tiền</span>'
+            : stageMeta
+              ? `<span class="fin-pill ${stageMeta.key === "full" ? "ok" : stageMeta.key === "checkout" ? "info" : "amber"}">${escapeHtml(stageMeta.shortLabel)}</span>`
+              : '<span class="fin-pill ok">Thu tiền</span>';
+          const acctPill = tx.fundId === "bank_main"
+            ? '<span class="fin-acct-pill company">🏦 TK Công ty</span>'
+            : tx.fundId === "bank_reception"
+              ? '<span class="fin-acct-pill reception">📱 TK Lễ tân</span>'
+              : tx.fundId === "cash_frontdesk"
+                ? '<span class="fin-acct-pill cash">💵 Tiền mặt</span>'
+                : `<span class="fin-pill muted">${escapeHtml(Core.getFinanceFundById(tx.fundId).shortName)}</span>`;
+          const confirmRow = isPay ? `
+            <div class="m-pay-tx-confirm-row">
+              ${tx.reconciled
+                ? `<span class="fin-pill ok">✓ Đã vào TK (${escapeHtml(tx.reconciledBy || "QL")})</span>`
+                : `<span class="fin-pill amber">⏳ Chờ QL xác nhận vào TK</span>`}
+              ${canConfirm ? `<button type="button" class="m-btn ${tx.reconciled ? "" : "m-btn-success"}" style="min-height:30px; font-size:11.5px; padding:4px 10px;" data-m-confirm-tx="${escapeHtml(tx.id)}" data-m-confirm-next="${tx.reconciled ? "0" : "1"}">${tx.reconciled ? "Hủy XN" : "✓ Xác nhận vào TK"}</button>` : ""}
+            </div>
+          ` : "";
+          return `
+            <div class="m-pay-tx-item" data-m-tx-row="${escapeHtml(tx.id)}">
+              <div class="m-pay-tx-top">
+                <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+                  ${stagePill}
+                  ${acctPill}
+                </div>
+                <strong style="font-size:13px; color:${isRef ? "var(--status-unpaid,#dc2626)" : "var(--status-paid,#15803d)"};">${escapeHtml(Core.formatSignedVND(isRef ? -parseVND(tx.amount) : parseVND(tx.amount)))}</strong>
+              </div>
+              <div class="m-pay-tx-meta">
+                <span>${escapeHtml(tx.voucherCode)} • ${tx.receivedDate ? escapeHtml(formatDateVN(tx.receivedDate)) : "—"} • NV: ${escapeHtml(tx.operator || "—")}</span>
+                ${tx.note ? `<div>${escapeHtml(tx.note)}</div>` : ""}
+              </div>
+              ${confirmRow}
+            </div>
+          `;
+        }).join("")
+      : `<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:6px;">Chưa có phiếu thu nào cho đơn này.</div>`;
+
+    panel.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+        <strong style="font-size:13px;">💳 Xác nhận thanh toán &amp; Tài khoản nhận</strong>
+        ${confirmBadge}
+      </div>
+      <div class="fin-acct-split-grid">
+        <div class="fin-acct-tile company">
+          <span class="fin-acct-tile-lbl">🏦 TK Công ty</span>
+          <strong class="fin-acct-tile-val" id="m-bk-fund-bank_main">${escapeHtml(formatVND(byFund.bank_main || 0))}</strong>
+        </div>
+        <div class="fin-acct-tile reception">
+          <span class="fin-acct-tile-lbl">📱 TK Lễ tân</span>
+          <strong class="fin-acct-tile-val" id="m-bk-fund-bank_reception">${escapeHtml(formatVND(byFund.bank_reception || 0))}</strong>
+        </div>
+        <div class="fin-acct-tile cash">
+          <span class="fin-acct-tile-lbl">💵 Tiền mặt</span>
+          <strong class="fin-acct-tile-val" id="m-bk-fund-cash_frontdesk">${escapeHtml(formatVND(byFund.cash_frontdesk || 0))}</strong>
+        </div>
+      </div>
+      ${canCollect && !mState.mobileCollectOpen ? `<button type="button" class="m-btn m-btn-primary m-btn-block" id="m-btn-open-fin-collect" data-m-fin-toggle-collect="1">+ Thu thêm đợt (Đặt cọc / Check-out)</button>` : ""}
+      ${collectFormHtml}
+      <div class="m-pay-tx-list">${txItemsHtml}</div>
+    `;
+    panel.style.display = "flex";
+  }
+
   function updateMobilePaymentPreview() {
     const total = parseVND($("m-f-total").value);
     const paid = parseVND($("m-f-paid").value);
@@ -2003,6 +2207,7 @@
     mState.bookingPayStatus = total > 0 && paid >= total ? "paid" : paid > 0 ? "deposit" : "unpaid";
     document.querySelectorAll("[data-m-pay]").forEach((t) => t.classList.toggle("active", t.dataset.mPay === mState.bookingPayStatus));
     syncMobileVatDisplay();
+    syncMobileInitialPaymentDestBox();
   }
 
   function updateMobileRoomFields() {
@@ -2305,11 +2510,16 @@
       if (!prefill && draft) showMobileToast("Đã khôi phục nội dung đang nhập dở");
     }
 
+    mState.bookingInitFundId = "";
+    mState.bookingInitStageManual = false;
+    mState.mobileCollectOpen = false;
+    if ($("m-f-init-note")) $("m-f-init-note").value = "";
     updateMobileRoomFields();
     updateMobileNights();
     updateMobilePaymentPreview();
     renderMobileModalGroupSummary();
     renderMobileBookingOperationalBars($("m-f-room").value, existing || null);
+    renderMobileBookingPaymentAccountsPanel(existing ? existing.id : null);
     $("m-sheet-booking").classList.add("open");
   }
 
@@ -2427,6 +2637,27 @@
         sourceName = tourName ? `Zalo ${tourName}` : "Zalo";
       }
 
+      const paidVal = parseVND($("m-f-paid").value);
+      let initialFundId;
+      let initialPaymentMethod;
+      let initialPaymentStage;
+      let initialPaymentNote;
+      if (!existingId && paidVal > 0) {
+        if (!mState.bookingInitFundId) {
+          const box = $("m-initial-payment-dest-box");
+          if (box) {
+            box.classList.add("missing-selection");
+            box.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+          showMobileBookingError("Vui lòng chọn tài khoản nhận tiền (TK Công ty, TK Lễ tân hoặc Tiền mặt) trước khi lưu đơn có đặt cọc / thanh toán.");
+          return;
+        }
+        initialFundId = mState.bookingInitFundId;
+        initialPaymentMethod = Core.isBankFundId(initialFundId) ? "bank_transfer" : "cash";
+        initialPaymentStage = ($("m-f-init-stage") && $("m-f-init-stage").value) || "deposit";
+        initialPaymentNote = ($("m-f-init-note") && $("m-f-init-note").value.trim()) || "";
+      }
+
       const payload = {
         id: existingId,
         roomId: $("m-f-room").value,
@@ -2444,6 +2675,7 @@
         includeVat: $("m-f-include-vat").checked,
         preVatAmount: $("m-f-include-vat").checked ? $("m-f-pre-vat").value : $("m-f-total").value,
         paidAmount: $("m-f-paid").value,
+        ...(initialFundId ? { initialFundId, initialPaymentMethod, initialPaymentStage, initialPaymentNote } : {}),
         paymentStatus: mState.bookingPayStatus,
         mergeBed: $("m-f-merge-bed").checked,
         extraBed: $("m-f-extra-bed").value,
@@ -3243,6 +3475,102 @@
     document.querySelectorAll("[data-m-pay]").forEach((t) => {
       t.addEventListener("click", () => { setMobilePayTab(t.dataset.mPay, true); saveMobileDraft(); });
     });
+    document.querySelectorAll(".pay-dest-btn[data-m-init-fund]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        mState.bookingInitFundId = btn.dataset.mInitFund || "";
+        showMobileBookingError("");
+        syncMobileInitialPaymentDestBox();
+      });
+    });
+    if ($("m-f-init-stage")) {
+      $("m-f-init-stage").addEventListener("change", () => {
+        mState.bookingInitStageManual = true;
+        syncMobileInitialPaymentDestBox();
+      });
+    }
+    if ($("m-booking-payment-accounts-panel")) {
+      $("m-booking-payment-accounts-panel").addEventListener("input", (e) => {
+        if (e.target && e.target.id === "m-fin-amount") {
+          const raw = parseVND(e.target.value);
+          e.target.value = raw > 0 ? raw.toLocaleString("vi-VN") : "";
+        }
+      });
+      $("m-booking-payment-accounts-panel").addEventListener("click", async (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        if (btn.dataset.mFinToggleCollect !== undefined) {
+          mState.mobileCollectOpen = btn.dataset.mFinToggleCollect === "1";
+          renderMobileBookingPaymentAccountsPanel(mState.editingBookingId);
+          return;
+        }
+        if (btn.id === "m-btn-submit-fin-collect") {
+          const bkId = mState.editingBookingId;
+          const bookings = getBookings();
+          const bk = bookings.find((b) => b.id === bkId);
+          if (!bk) return;
+          const amount = parseVND($("m-fin-amount") && $("m-fin-amount").value);
+          if (amount <= 0) return showMobileToast("Vui lòng nhập số tiền thu > 0 đ.");
+          const fundId = ($("m-fin-fund") && $("m-fin-fund").value) || "bank_main";
+          const paymentMethod = Core.isBankFundId(fundId) ? "bank_transfer" : "cash";
+          const paymentStage = ($("m-fin-stage") && $("m-fin-stage").value) || "checkout";
+          const receivedDate = ($("m-fin-date") && $("m-fin-date").value) || Core.getVietnamTodayISO();
+          const note = ($("m-fin-note") && $("m-fin-note").value.trim()) || "";
+          const fState = typeof client.getFinanceState === "function" ? client.getFinanceState() : null;
+          const summary = Core.computeBookingFinancialSummary(bk, bookings, fState);
+          btn.disabled = true;
+          try {
+            const res = await client.recordFinanceTransaction({
+              txType: "customer_payment",
+              entityType: summary && summary.isGroupSharedLedger ? "group" : "booking",
+              bookingId: bk.id,
+              groupCode: (summary && summary.groupCode) || "",
+              groupCodeDisplay: (summary && summary.groupCodeDisplay) || "",
+              amount,
+              receivedDate,
+              paymentMethod,
+              paymentStage,
+              fundId,
+              note,
+              expectedBalance: summary ? summary.remaining : undefined,
+              idempotencyKey: newIdemKey("mpay")
+            });
+            if (res && res.ok) {
+              mState.mobileCollectOpen = false;
+              const freshBk = getBookings().find((b) => b.id === bkId);
+              if (freshBk && $("m-f-paid")) {
+                $("m-f-paid").value = formatNumberInput(freshBk.paidAmount);
+                updateMobilePaymentPreview();
+              }
+              renderMobileBookingPaymentAccountsPanel(bkId);
+              renderMobileAll();
+              showMobileToast(`✓ Đã thu ${formatVND(amount)} (${Core.getFinanceFundById(fundId).shortName})`);
+            } else {
+              showMobileToast((res && res.error) || "Không thể ghi nhận thanh toán.");
+            }
+          } finally {
+            btn.disabled = false;
+          }
+          return;
+        }
+        if (btn.dataset.mConfirmTx) {
+          const txId = btn.dataset.mConfirmTx;
+          const nextRec = btn.dataset.mConfirmNext === "1";
+          btn.disabled = true;
+          try {
+            const res = await client.reconcileFinanceTransaction(txId, { reconciled: nextRec });
+            if (res && res.ok) {
+              renderMobileBookingPaymentAccountsPanel(mState.editingBookingId);
+              renderMobileAll();
+              showMobileToast(nextRec ? "✓ Đã xác nhận tiền đã vào tài khoản." : "Đã hủy xác nhận vào tài khoản.");
+            } else {
+              showMobileToast((res && res.error) || "Không thể xác nhận thanh toán.");
+            }
+          } finally {
+            btn.disabled = false;
+          }
+        }
+      });
+    }
     [$("m-f-total"), $("m-f-paid")].forEach((inp) => {
       inp.addEventListener("input", () => {
         const raw = parseVND(inp.value);

@@ -491,6 +491,37 @@
             </div>
           </div>
 
+          <!-- Mandatory Receiving Account Selection on New Booking with Deposit / 100% Payment -->
+          <div id="pc-initial-payment-dest-box" class="pay-dest-box" style="display:none;">
+            <div class="pay-dest-head">
+              <span class="pay-dest-title">💳 Xác nhận tiền vào tài khoản nào *</span>
+              <span id="pc-init-stage-badge" class="fin-pill info">Đợt 1 — Đặt cọc</span>
+            </div>
+            <div class="pay-dest-grid" role="group" aria-label="Chọn tài khoản nhận tiền">
+              <button type="button" class="pay-dest-btn" data-init-fund="bank_main">
+                <span class="pay-dest-ico">🏦</span>
+                <span class="pay-dest-lbl">Tài khoản công ty</span>
+              </button>
+              <button type="button" class="pay-dest-btn" data-init-fund="bank_reception">
+                <span class="pay-dest-ico">📱</span>
+                <span class="pay-dest-lbl">Tài khoản lễ tân</span>
+              </button>
+              <button type="button" class="pay-dest-btn" data-init-fund="cash_frontdesk">
+                <span class="pay-dest-ico">💵</span>
+                <span class="pay-dest-lbl">Tiền mặt tại quầy</span>
+              </button>
+            </div>
+            <div class="pay-dest-sub-row">
+              <select id="field-init-pay-stage" class="select" aria-label="Đợt thanh toán">
+                <option value="deposit">Đợt 1 — Đặt cọc</option>
+                <option value="full">Thanh toán 100%</option>
+                <option value="checkout">Đợt 2 — Thanh toán Check-out</option>
+                <option value="other">Thu bổ sung / Khác</option>
+              </select>
+              <input id="field-init-pay-note" class="input" type="text" placeholder="Ghi chú chuyển khoản / mã giao dịch (tùy chọn)..." />
+            </div>
+          </div>
+
           <div class="vat-box" id="pc-vat-box">
             <label class="vat-toggle-row" for="field-include-vat">
               <span class="vat-toggle-left">
@@ -1660,10 +1691,17 @@
           <select id="ar-filter-status" class="select" aria-label="Lọc trạng thái công nợ">
             <option value="all">Mọi trạng thái</option>
             <option value="debt">Còn phải thu (nợ)</option>
+            <option value="unconfirmed">⏳ Có đợt chờ QL xác nhận vào TK</option>
             <option value="overpaid">Khách trả thừa / Cọc giữ</option>
             <option value="cancelled_deposit">Đơn hủy còn cọc</option>
             <option value="paid">Đã thu đủ</option>
             <option value="legacy">Có dữ liệu chuyển tiếp</option>
+          </select>
+          <select id="ar-filter-fund" class="select" aria-label="Lọc theo tài khoản nhận tiền">
+            <option value="all">Tất cả tài khoản nhận</option>
+            <option value="bank_main">🏦 Đã thu qua TK Công ty</option>
+            <option value="bank_reception">📱 Đã thu qua TK Lễ tân</option>
+            <option value="cash_frontdesk">💵 Đã thu Tiền mặt quầy</option>
           </select>
           <label class="fin-date-filter-wrap">
             <span>Tính đến ngày:</span>
@@ -1688,7 +1726,7 @@
       <div class="modal-header">
         <div>
           <h2 id="cb-modal-title" class="modal-title">Sổ quỹ &amp; Đối soát</h2>
-          <div class="modal-subtitle">Quỹ tiền mặt lễ tân, tài khoản ngân hàng, chuyển quỹ nội bộ, số dư đầu kỳ và đối soát sao kê / tiền thực đếm</div>
+          <div class="modal-subtitle">Tiền mặt tại quầy, Tài khoản công ty, Tài khoản lễ tân, chuyển quỹ nội bộ, số dư đầu kỳ và đối soát sao kê / tiền thực đếm</div>
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <button id="btn-cb-export-csv" class="btn btn-sm" type="button" title="Xuất sổ quỹ ra Excel (CSV)">⬇ Xuất Excel (CSV)</button>
@@ -1699,7 +1737,7 @@
         <div id="cb-pending-intents-bar" class="fin-pending-bar" style="display:none;"></div>
         <div id="cb-funds-grid" class="fin-funds-grid"></div>
         <div class="fin-cb-actions-bar">
-          <button id="btn-cb-open-transfer" class="btn btn-sm btn-primary" type="button">⇄ Chuyển quỹ (Tiền mặt ↔ Ngân hàng)</button>
+          <button id="btn-cb-open-transfer" class="btn btn-sm btn-primary" type="button">⇄ Chuyển tiền nội bộ (TK Lễ tân / Tiền mặt ↔ TK Công ty)</button>
           <button id="btn-cb-open-opening" class="btn btn-sm" type="button">📌 Khai báo số dư đầu kỳ</button>
           <button id="btn-cb-open-reconcile" class="btn btn-sm" type="button">✓ Đối chiếu tiền thực tế / sao kê</button>
           <button id="btn-cb-open-adjust" class="btn btn-sm" type="button">± Điều chỉnh số dư quỹ</button>
@@ -1714,9 +1752,10 @@
           <label class="fin-date-filter-wrap"><span>Từ ngày:</span><input id="cb-filter-from" class="input" type="date" /></label>
           <label class="fin-date-filter-wrap"><span>Đến ngày:</span><input id="cb-filter-to" class="input" type="date" /></label>
           <select id="cb-filter-fund" class="select" aria-label="Lọc theo quỹ">
-            <option value="all">Tất cả quỹ</option>
-            <option value="cash_frontdesk">Quỹ tiền mặt lễ tân</option>
-            <option value="bank_main">Tài khoản ngân hàng</option>
+            <option value="all">Tất cả quỹ &amp; tài khoản</option>
+            <option value="bank_main">🏦 Tài khoản công ty</option>
+            <option value="bank_reception">📱 Tài khoản lễ tân</option>
+            <option value="cash_frontdesk">💵 Tiền mặt tại quầy</option>
           </select>
           <select id="cb-filter-type" class="select" aria-label="Lọc loại giao dịch">
             <option value="all">Mọi loại giao dịch</option>

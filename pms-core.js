@@ -4823,8 +4823,9 @@
   /* -------------------- Phase 1 Finance & Accounting Engine (Thu tiền, Công nợ & Sổ quỹ) -------------------- */
 
   const FINANCE_FUNDS = Object.freeze([
-    Object.freeze({ id: "cash_frontdesk", name: "Quỹ tiền mặt lễ tân", shortName: "Tiền mặt", kind: "cash", isLegacyBucket: false }),
-    Object.freeze({ id: "bank_main", name: "Tài khoản ngân hàng khách sạn", shortName: "Ngân hàng", kind: "bank", isLegacyBucket: false }),
+    Object.freeze({ id: "cash_frontdesk", name: "Tiền mặt tại quầy", shortName: "Tiền mặt", kind: "cash", isLegacyBucket: false }),
+    Object.freeze({ id: "bank_main", name: "Tài khoản công ty", shortName: "TK Công ty", kind: "bank", isLegacyBucket: false }),
+    Object.freeze({ id: "bank_reception", name: "Tài khoản lễ tân", shortName: "TK Lễ tân", kind: "bank", isLegacyBucket: false }),
     Object.freeze({ id: "unassigned_legacy", name: "Dữ liệu chuyển tiếp – chưa xác định quỹ", shortName: "Chuyển tiếp (chưa gán quỹ)", kind: "legacy", isLegacyBucket: true })
   ]);
 
@@ -4835,6 +4836,13 @@
     Object.freeze({ key: "ota_payout", label: "OTA đối soát chuyển khoản", defaultFundId: "bank_main" }),
     Object.freeze({ key: "other", label: "Phương thức khác", defaultFundId: "cash_frontdesk" })
   ]);
+
+  const PAYMENT_STAGES = Object.freeze({
+    deposit: Object.freeze({ key: "deposit", label: "Đợt 1 — Đặt cọc", shortLabel: "Đặt cọc" }),
+    checkout: Object.freeze({ key: "checkout", label: "Đợt 2 — Thanh toán Check-out", shortLabel: "Check-out" }),
+    full: Object.freeze({ key: "full", label: "Thanh toán 100%", shortLabel: "TT 100%" }),
+    other: Object.freeze({ key: "other", label: "Thu bổ sung / Khác", shortLabel: "Thu bổ sung" })
+  });
 
   const FINANCE_TX_TYPES = Object.freeze({
     customer_payment: Object.freeze({ key: "customer_payment", label: "Thu tiền khách", shortLabel: "Thu khách", prefix: "PT" }),
@@ -4860,12 +4868,21 @@
     other: Object.freeze({ key: "other", label: "Hoàn tiền lý do khác" })
   });
 
+  function isBankFundId(fundId) {
+    return fundId === "bank_main" || fundId === "bank_reception";
+  }
+
   function getFinanceFundById(fundId) {
     return FINANCE_FUNDS.find((f) => f.id === fundId) || FINANCE_FUNDS[0];
   }
 
   function getPaymentMethodMeta(methodKey) {
     return PAYMENT_METHODS.find((m) => m.key === methodKey) || PAYMENT_METHODS[0];
+  }
+
+  function getPaymentStageMeta(stageKey) {
+    const key = String(stageKey || "").trim();
+    return PAYMENT_STAGES[key] || null;
   }
 
   const SHIFT_STATUSES = Object.freeze({
@@ -5171,7 +5188,9 @@
     const entityType = obj.entityType === "group"
       ? "group"
       : (obj.entityType === "booking" ? "booking" : (obj.entityType === "supplier_invoice" || txType === "supplier_payment" ? "supplier_invoice" : "fund"));
-    const methodKey = PAYMENT_METHODS.some((m) => m.key === obj.paymentMethod) ? obj.paymentMethod : (fundId === "bank_main" ? "bank_transfer" : "cash");
+    const methodKey = PAYMENT_METHODS.some((m) => m.key === obj.paymentMethod) ? obj.paymentMethod : (isBankFundId(fundId) ? "bank_transfer" : "cash");
+    const rawStage = String(obj.paymentStage || "").trim();
+    const paymentStage = (txType === "customer_payment" && PAYMENT_STAGES[rawStage]) ? rawStage : "";
     const refundCategory = txType === "customer_refund"
       ? (REFUND_CATEGORIES[obj.refundCategory] ? obj.refundCategory : "other")
       : "";
@@ -5203,6 +5222,7 @@
       receivedAt,
       recordedAt: sanitizeText(obj.recordedAt, 40) || new Date().toISOString(),
       paymentMethod: methodKey,
+      paymentStage,
       fundId,
       fromFundId,
       toFundId,
@@ -5513,26 +5533,52 @@
     let unassignedLegacyMigratedPaid = 0;
     let legacyMigratedPaid = 0;
     let legacyNeedsReconcileCount = 0;
+    const paidByFund = {
+      bank_main: 0,
+      bank_reception: 0,
+      cash_frontdesk: 0,
+      unassigned_legacy: 0
+    };
+    let totalPaymentTxCount = 0;
+    let confirmedTxCount = 0;
+    let confirmedAmount = 0;
+    let unconfirmedAmount = 0;
 
     for (const tx of matchedTx) {
       if (tx.txType === "customer_payment") {
         const a = parseVND(tx.amount);
         grossPaid += a;
         confirmedFundGrossPaid += a;
+        const targetFund = paidByFund[tx.fundId] !== undefined ? tx.fundId : "cash_frontdesk";
+        paidByFund[targetFund] = roundVND(paidByFund[targetFund] + a);
+        totalPaymentTxCount += 1;
+        if (tx.reconciled) {
+          confirmedTxCount += 1;
+          confirmedAmount = roundVND(confirmedAmount + a);
+        } else {
+          unconfirmedAmount = roundVND(unconfirmedAmount + a);
+        }
       } else if (tx.txType === "legacy_payment") {
         const a = parseVND(tx.amount);
         grossPaid += a;
         legacyMigratedPaid += a;
         if (tx.legacyStatus === "reconciled") {
           confirmedFundGrossPaid += a;
+          const targetFund = paidByFund[tx.fundId] !== undefined ? tx.fundId : "unassigned_legacy";
+          paidByFund[targetFund] = roundVND(paidByFund[targetFund] + a);
         } else if (tx.legacyStatus === "reconciled_in_opening") {
           openingIncludedLegacyPaid += a;
+          paidByFund.unassigned_legacy = roundVND(paidByFund.unassigned_legacy + a);
         } else {
           unassignedLegacyMigratedPaid += a;
+          paidByFund.unassigned_legacy = roundVND(paidByFund.unassigned_legacy + a);
           legacyNeedsReconcileCount += 1;
         }
       } else if (tx.txType === "customer_refund") {
-        totalRefunded += parseVND(tx.amount);
+        const a = parseVND(tx.amount);
+        totalRefunded += a;
+        const targetFund = paidByFund[tx.fundId] !== undefined ? tx.fundId : "cash_frontdesk";
+        paidByFund[targetFund] = roundVND(paidByFund[targetFund] - a);
       }
     }
 
@@ -5541,6 +5587,7 @@
     if (matchedTxAll.length === 0 && legacyBookingPaidFallback > 0 && effectiveRoomCount > 0) {
       unmigratedLegacyPaid = legacyBookingPaidFallback;
       grossPaid = legacyBookingPaidFallback;
+      paidByFund.unassigned_legacy = roundVND(paidByFund.unassigned_legacy + legacyBookingPaidFallback);
     }
 
     const effectiveOnDate = effectiveRoomCount > 0 || matchedTx.length > 0;
@@ -5596,6 +5643,8 @@
       arStatus = "partial";
     }
 
+    const unconfirmedTxCount = Math.max(0, totalPaymentTxCount - confirmedTxCount);
+
     return {
       ...entity,
       effectiveOnDate,
@@ -5607,6 +5656,13 @@
       grossPaid: roundVND(grossPaid),
       totalRefunded: roundVND(totalRefunded),
       netPaid,
+      paidByFund,
+      totalPaymentTxCount,
+      confirmedTxCount,
+      unconfirmedTxCount,
+      confirmedAmount,
+      unconfirmedAmount,
+      allPaymentsConfirmed: totalPaymentTxCount > 0 && unconfirmedTxCount === 0,
       confirmedFundNetPaid,
       otaCleared,
       openingIncludedLegacyPaid: roundVND(openingIncludedLegacyPaid),
@@ -5652,6 +5708,7 @@
     const asOfDate = normalizeFinanceDateISO(filters.asOfDate) || null;
     const search = String(filters.search || "").trim().toLowerCase();
     const statusFilter = String(filters.status || "all");
+    const fundFilter = String(filters.fundId || "all");
     const dueFilter = String(filters.dueFilter || "all"); // all | debt | overdue | due | not_due | no_due_date
     const entityTypeFilter = String(filters.entityType || "all"); // all | group | booking
     const tourFilter = String(filters.tour || "").trim().toLowerCase();
@@ -5665,10 +5722,12 @@
     const baseFiltered = allComputed.filter((row) => {
       if (entityTypeFilter !== "all" && row.entityType !== entityTypeFilter) return false;
       if (statusFilter === "debt" && row.remaining <= 0) return false;
+      if (statusFilter === "unconfirmed" && row.unconfirmedTxCount <= 0) return false;
       if (statusFilter === "overpaid" && row.overpaid <= 0) return false;
       if (statusFilter === "paid" && (row.remaining > 0 || row.overpaid > 0 || row.allCancelled)) return false;
       if (statusFilter === "cancelled_deposit" && row.cancelledHeldDeposit <= 0) return false;
       if (statusFilter === "legacy" && !row.hasLegacyNeedsReconcile) return false;
+      if (fundFilter !== "all" && !(row.paidByFund && (row.paidByFund[fundFilter] || 0) > 0)) return false;
       if (tourFilter && !(row.tourName || "").toLowerCase().includes(tourFilter)) return false;
       if (search) {
         const hay = [
@@ -6634,9 +6693,9 @@
         }
 
         // Bank transfers from/to guests during this shift: READ-ONLY reference only, NEVER added to counter cash!
-        if (tx.fundId === "bank_main" && (tx.txType === "customer_payment" || tx.txType === "customer_refund")) {
+        if (isBankFundId(tx.fundId) && (tx.txType === "customer_payment" || tx.txType === "customer_refund")) {
           if (String(tx.recordedAt || "") >= String(txWindowStart || "")) {
-            bankRefTransactions.push(enrichShiftTransactionItem(tx, "bank_main", bookingMap, invoiceMap));
+            bankRefTransactions.push(enrichShiftTransactionItem(tx, tx.fundId, bookingMap, invoiceMap));
           }
         }
       }
@@ -6659,7 +6718,7 @@
       }
       for (const tid of (cleanShift.bankRefTxIds || [])) {
         const liveTx = txById.get(tid);
-        if (liveTx) bankRefTransactions.push(enrichShiftTransactionItem(liveTx, "bank_main", bookingMap, invoiceMap));
+        if (liveTx) bankRefTransactions.push(enrichShiftTransactionItem(liveTx, liveTx.fundId || "bank_main", bookingMap, invoiceMap));
       }
     }
 
@@ -7252,6 +7311,7 @@
       fundBalances: {
         cash_frontdesk: fundMap.cash_frontdesk || 0,
         bank_main: fundMap.bank_main || 0,
+        bank_reception: fundMap.bank_reception || 0,
         unassigned_legacy: fundMap.unassigned_legacy || 0,
         totalConfirmedBalance: cb.totalHotelCashHeld || 0
       },
@@ -7456,8 +7516,9 @@
       const actF = computeFinanceSnapshotMetrics(actualBookings, actualFinance);
       addCheck("txCount", "Tổng số chứng từ tài chính", expF.totalTransactions, actF.totalTransactions);
       addCheck("voucherCodes", "Danh sách mã chứng từ", expF.voucherCodes, actF.voucherCodes);
-      addCheck("fund_cash_frontdesk", "Số dư quỹ tiền mặt lễ tân", expF.fundBalances.cash_frontdesk, actF.fundBalances.cash_frontdesk);
-      addCheck("fund_bank_main", "Số dư tài khoản ngân hàng", expF.fundBalances.bank_main, actF.fundBalances.bank_main);
+      addCheck("fund_cash_frontdesk", "Số dư tiền mặt tại quầy", expF.fundBalances.cash_frontdesk, actF.fundBalances.cash_frontdesk);
+      addCheck("fund_bank_main", "Số dư tài khoản công ty", expF.fundBalances.bank_main, actF.fundBalances.bank_main);
+      addCheck("fund_bank_reception", "Số dư tài khoản lễ tân", expF.fundBalances.bank_reception || 0, actF.fundBalances.bank_reception || 0);
       addCheck("fund_unassigned_legacy", "Dữ liệu chuyển tiếp chưa gán quỹ", expF.fundBalances.unassigned_legacy, actF.fundBalances.unassigned_legacy);
       addCheck("fund_total_confirmed", "Tổng số dư đã xác định quỹ", expF.fundBalances.totalConfirmedBalance, actF.fundBalances.totalConfirmedBalance);
       addCheck("customerReceivables", "Công nợ khách còn phải thu", expF.customerReceivablesTotal, actF.customerReceivablesTotal);
@@ -7633,12 +7694,15 @@
     computeAllRoomOperationalStatuses,
     FINANCE_FUNDS,
     PAYMENT_METHODS,
+    PAYMENT_STAGES,
     FINANCE_TX_TYPES,
     SUPPLIER_INVOICE_STATUSES,
     REFUND_CATEGORIES,
     SHIFT_STATUSES,
+    isBankFundId,
     getFinanceFundById,
     getPaymentMethodMeta,
+    getPaymentStageMeta,
     createDefaultFinanceState,
     sanitizeSupplierInvoiceAttachment,
     sanitizeSupplierInvoiceLine,

@@ -852,8 +852,44 @@
           idempotencyKey: opts.idempotencyKey
         });
       }
+      const isCreate = !(payload && payload.id);
       const res = await Core.runWithCrossTabLock(() => localStore.saveBooking(payload, opts));
-      if (res.ok) syncFromLocalCache("local_commit");
+      if (res.ok) {
+        syncFromLocalCache("local_commit");
+        const createdPaid = isCreate && res.booking ? Core.parseVND(res.booking.paidAmount) : 0;
+        if (createdPaid > 0 && payload && payload.initialFundId && !payload.skipInitialLedger) {
+          const initFundId = Core.FINANCE_FUNDS.some((f) => f.id === payload.initialFundId && !f.isLegacyBucket)
+            ? payload.initialFundId
+            : "cash_frontdesk";
+          const initMethod = payload.initialPaymentMethod
+            || (Core.isBankFundId(initFundId) ? "bank_transfer" : "cash");
+          const totalAmt = Core.parseVND(res.booking.totalAmount);
+          const initStage = Core.PAYMENT_STAGES[payload.initialPaymentStage]
+            ? payload.initialPaymentStage
+            : (totalAmt > 0 && createdPaid >= totalAmt ? "full" : "deposit");
+          const room = Core.getRoomById(res.booking.roomId);
+          const stageLbl = Core.getPaymentStageMeta(initStage)?.shortLabel || "Đặt cọc";
+          const initNote = Core.sanitizeText(payload.initialPaymentNote, 300)
+            || `${stageLbl} khi tạo đơn P.${room ? room.name : res.booking.roomId} (${res.booking.guestName})`;
+          const normCode = Core.normalizeGroupCode(res.booking.bookingCode);
+          const grpMembers = normCode ? stateCache.bookings.filter((b) => Core.normalizeGroupCode(b.bookingCode) === normCode) : [];
+          await recordFinanceTransaction({
+            txType: "customer_payment",
+            entityType: grpMembers.length >= 2 ? "group" : "booking",
+            bookingId: res.booking.id,
+            groupCode: normCode || "",
+            groupCodeDisplay: res.booking.bookingCode || "",
+            amount: createdPaid,
+            fundId: initFundId,
+            paymentMethod: initMethod,
+            paymentStage: initStage,
+            receivedDate: Core.getVietnamTodayISO(),
+            operator: (authState.user && authState.user.staffName) || res.booking.confirmedBy || "Lễ tân",
+            note: initNote,
+            idempotencyKey: `init_pay_${res.booking.id}`
+          });
+        }
+      }
       return res;
     }
 
