@@ -24,6 +24,7 @@ const PRECACHE_URLS = [
   "./ta-contracts-ui.js",
   "./controls-ui.js",
   "./supabase-config.js",
+  "./pms-email-notify.js",
   "./pms-supabase.js",
   "./pms-client.js",
   "./app.js",

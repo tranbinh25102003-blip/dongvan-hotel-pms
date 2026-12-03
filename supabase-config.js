@@ -8,5 +8,6 @@
 window.PMS_SUPABASE_CONFIG = {
   url: "https://ywhyelqkoursxrhtkgmr.supabase.co",
   anonKey: "sb_publishable_aaY4_HdPqDpHR9EsJ9g3IA_Zi-WtBzm",
-  hotelEmail: "letan@dongvanhotel.vn"
+  hotelEmail: "dongvanvilleduhmong@gmail.com",
+  emailFunctionUrl: "https://ywhyelqkoursxrhtkgmr.supabase.co/functions/v1/send-booking-email"
 };

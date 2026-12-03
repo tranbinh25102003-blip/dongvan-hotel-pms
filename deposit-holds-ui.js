@@ -439,16 +439,24 @@
       const phoneHtml = h.phone
         ? `<a class="hold-phone-link" href="tel:${escapeHtml(phoneClean)}">📞 ${escapeHtml(h.phone)}</a>`
         : `<span class="hold-meta-muted">Chưa có SĐT</span>`;
+      const isWebsiteHold = String(h.id || "").startsWith("web_") || /website/i.test(String(h.sourceName || h.createdBy || ""));
+      const webBadge = isWebsiteHold
+        ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:700;margin-right:6px;">🌐 Đặt từ Website</span>`
+        : "";
+      const emailHtml = h.email
+        ? `<a class="hold-phone-link" href="mailto:${escapeHtml(h.email)}">✉️ ${escapeHtml(h.email)}</a>`
+        : "";
 
       return `<article class="hold-card ${h.status === "promoted" ? "is-promoted" : (ev.hasConflict ? "is-conflict" : "is-ready")}" data-hold-id="${escapeHtml(h.id)}">
         <div class="hold-card-head">
           <div class="hold-card-title-wrap">
-            <div class="hold-card-title">${escapeHtml(h.groupName)}</div>
+            <div class="hold-card-title">${webBadge}${escapeHtml(h.groupName)}</div>
             <div class="hold-card-sub">
               <span class="hold-channel-tag ch-${escapeHtml(h.channelKey)}">${escapeHtml(chLabel)}</span>
               ${h.tourName ? `<span>🏢 ${escapeHtml(h.tourName)}</span>` : ""}
               ${h.contactName ? `<span>👤 ${escapeHtml(h.contactName)}</span>` : ""}
               ${phoneHtml}
+              ${emailHtml}
               ${h.bookingCode ? `<span>Mã: <b>${escapeHtml(h.bookingCode)}</b></span>` : ""}
             </div>
           </div>

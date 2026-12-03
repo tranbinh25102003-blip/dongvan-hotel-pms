@@ -584,13 +584,21 @@
          </div>`
       : `<div class="fin-empty" style="padding:10px;">Chưa có phiếu thu nào trong sổ giao dịch cho ${summary.isGroupSharedLedger ? "đoàn" : "đơn"} này.</div>`;
 
+    const guestEmailDetected = root.PMSEmailNotify ? root.PMSEmailNotify.extractGuestEmail(booking) : "";
+    const sendEmailBtnHtml = (summary.netPaid > 0 || guestEmailDetected)
+      ? `<button type="button" class="btn btn-sm" data-fin-send-guest-email="${escapeHtml(booking.id)}" title="${guestEmailDetected ? `Gửi email xác nhận tới ${escapeHtml(guestEmailDetected)}` : "Nhập email & gửi xác nhận đặt phòng thành công"}">📧 ${guestEmailDetected ? "Gửi Email XN khách" : "Email XN khách"}</button>`
+      : "";
+
     panel.innerHTML = `
       <div class="fin-panel-head">
         <div class="fin-panel-title">
           <span>💳 Sổ thu tiền &amp; Công nợ ${summary.isGroupSharedLedger ? `Đoàn ${escapeHtml(summary.groupCodeDisplay)}` : `P.${escapeHtml(booking.roomId)}`}</span>
           ${statusBadge}
         </div>
-        <button type="button" class="btn btn-sm" data-fin-open-ar-search="${escapeHtml(summary.groupCodeDisplay || booking.guestName || "")}">Xem trong Công nợ ↗</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${sendEmailBtnHtml}
+          <button type="button" class="btn btn-sm" data-fin-open-ar-search="${escapeHtml(summary.groupCodeDisplay || booking.guestName || "")}">Xem trong Công nợ ↗</button>
+        </div>
       </div>
       ${pendingHtml ? `<div class="fin-pending-bar">${pendingHtml}</div>` : ""}
       ${staleBanner}
@@ -4267,18 +4275,67 @@
         return;
       }
 
+      // 1-click Send Booking Confirmed Email to Guest
+      if (btn.dataset.finSendGuestEmail) {
+        const bkId = btn.dataset.finSendGuestEmail;
+        const bk = getBookings().find((b) => b.id === bkId);
+        if (!bk || !root.PMSEmailNotify) return;
+        let emailAddr = root.PMSEmailNotify.extractGuestEmail(bk);
+        if (!emailAddr) {
+          const entered = root.prompt("Nhập email khách hàng để gửi xác nhận đặt phòng thành công:", "");
+          if (!entered || !entered.includes("@")) return;
+          emailAddr = entered.trim();
+        }
+        const enrichedBk = { ...bk, guestEmail: emailAddr };
+        const summary = buildBookingPaymentSummary(bkId, getBookings(), getFinanceState());
+        const groupBks = bk.bookingCode
+          ? getBookings().filter((b) => b.bookingCode === bk.bookingCode && !isBookingCancelled(b))
+          : [bk];
+        showToast(`⏳ Đang gửi email xác nhận đặt phòng tới ${emailAddr}...`, "info");
+        const emailRes = await root.PMSEmailNotify.sendGuestPaymentConfirmation(enrichedBk, summary, groupBks);
+        if (emailRes && emailRes.ok) {
+          showToast(`📧 Đã gửi email xác nhận đặt phòng thành công tới ${emailRes.email}!`, "success");
+        } else if (emailRes && emailRes.mailtoUrl) {
+          showToast(`📧 Mở ứng dụng Email gửi phiếu xác nhận tới ${emailAddr} (chưa bật Edge Function Resend).`, "info");
+          window.open(emailRes.mailtoUrl, "_blank");
+        } else {
+          showToast((emailRes && emailRes.error) || "Không thể gửi email xác nhận.", "error");
+        }
+        return;
+      }
+
       // Manager 1-click confirm payment received into target account (Booking panel & Receivables)
       if (btn.dataset.finConfirmTx) {
         const txId = btn.dataset.finConfirmTx;
         const nextRec = btn.dataset.finConfirmNext === "1";
         const res = await store.reconcileFinanceTransaction(txId, { reconciled: nextRec });
         if (res && res.ok) {
-          showToast(
-            nextRec
-              ? "✓ Đã xác nhận tiền đã vào tài khoản thành công."
-              : "Đã hủy trạng thái xác nhận vào tài khoản.",
-            "success"
-          );
+          let toastMsg = nextRec
+            ? "✓ Đã xác nhận tiền đã vào tài khoản thành công."
+            : "Đã hủy trạng thái xác nhận vào tài khoản.";
+
+          // Automatically send "Đặt phòng thành công" confirmation email to guest after payment confirmation!
+          if (nextRec && root.PMSEmailNotify) {
+            const finSt = getFinanceState();
+            const txObj = (finSt && Array.isArray(finSt.transactions)) ? finSt.transactions.find((t) => t.id === txId) : null;
+            const targetBkId = (txObj && txObj.bookingId) || uiState.currentBookingId;
+            const targetBk = targetBkId ? getBookings().find((b) => b.id === targetBkId) : null;
+            const guestEmail = targetBk ? root.PMSEmailNotify.extractGuestEmail(targetBk) : "";
+            if (targetBk && guestEmail) {
+              const summary = buildBookingPaymentSummary(targetBk.id, getBookings(), finSt);
+              const groupBks = targetBk.bookingCode
+                ? getBookings().filter((b) => b.bookingCode === targetBk.bookingCode && !isBookingCancelled(b))
+                : [targetBk];
+              const emailRes = await root.PMSEmailNotify.sendGuestPaymentConfirmation(targetBk, summary, groupBks);
+              if (emailRes && emailRes.ok) {
+                toastMsg = `✓ Đã xác nhận vào TK & tự động gửi email xác nhận thành công tới ${guestEmail}!`;
+              } else {
+                toastMsg = `✓ Đã xác nhận tiền vào TK! Bấm "📧 Gửi Email XN khách" để gửi phiếu tới ${guestEmail}.`;
+              }
+            }
+          }
+
+          showToast(toastMsg, "success");
           notifyHostUI();
           if (uiState.currentBookingId) renderBookingFinancePanel(uiState.currentBookingId);
           refreshOpenModals();
