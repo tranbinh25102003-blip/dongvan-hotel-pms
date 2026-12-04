@@ -632,6 +632,7 @@ body[data-view-mode="mobile"] #mobile-shell {
 .m-channel-tag.ch-walkin { background: var(--ch-walkin-bg); color: var(--ch-walkin-fg); }
 .m-channel-tag.ch-tour { background: var(--ch-tour-bg); color: var(--ch-tour-fg); }
 .m-channel-tag.ch-zalo { background: var(--ch-zalo-bg); color: var(--ch-zalo-fg); }
+.m-channel-tag.ch-website { background: var(--ch-website-bg); color: var(--ch-website-fg); }
 .m-channel-tag.ch-other { background: var(--ch-other-bg); color: var(--ch-other-fg); }
 
 /* Vivid red G badge matching PC invariant #dc2626 */

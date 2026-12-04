@@ -50,32 +50,40 @@ function buildHotelAlertHtml(p: Record<string, unknown>): string {
 
   const assigned = Array.isArray(p.assignedRooms) && p.assignedRooms.length > 0
     ? (p.assignedRooms as string[]).map((r) => `P.${esc(r)}`).join(", ")
-    : "Đang chờ lễ tân xếp phòng";
+    : "Xem trong Ô Giữ phòng 15 phút trên PMS";
+
+  const isStaffContact = String(p.paymentChoice || "") === "staff_contact";
+  const payLabel = String(p.paymentChoice || "") === "full_100"
+    ? "Chuyển khoản trọn gói 100% BIDV"
+    : isStaffContact
+      ? "⚠ YÊU CẦU LỄ TÂN LIÊN HỆ TƯ VẤN TRƯỚC KHI CỌC"
+      : "Chuyển khoản cọc 50% BIDV";
 
   return `
   <div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;background:#f7f3ec;padding:24px;border-radius:14px;">
     <div style="background:#521807;color:#fff8ee;padding:22px 26px;border-radius:12px 12px 0 0;">
-      <div style="font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#e8c594;">ĐƠN ĐẶT PHÒNG MỚI TỪ WEBSITE CHÍNH THỨC</div>
+      <div style="font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#fcd34d;">⏳ KHÁCH ĐANG CHỜ ĐẶT CỌC (GIỮ PHÒNG 15 PHÚT) — WEBSITE</div>
       <h1 style="margin:6px 0 0;font-size:22px;">Dongvan Ville du H'mong Hotel</h1>
-      <div style="margin-top:6px;font-size:14px;opacity:0.9;">Mã yêu cầu: <strong>${esc(p.requestCode)}</strong></div>
+      <div style="margin-top:6px;font-size:14px;opacity:0.95;">Mã giữ phòng: <strong>${esc(p.requestCode)}</strong></div>
     </div>
     <div style="background:#ffffff;padding:24px 26px;border-radius:0 0 12px 12px;border:1px solid #e6dccf;border-top:none;">
-      <p style="margin:0 0 16px;font-size:14px;color:#2b211b;">
-        Hệ thống vừa nhận được yêu cầu đặt phòng trực tiếp mới trên website và đã <strong>tự động đưa vào mục "Đoàn chờ cọc" trên Dongvan Hotel PMS</strong>.
-      </p>
+      <div style="margin:0 0 16px;padding:12px 14px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;font-size:13.5px;color:#92400e;">
+        <strong>⏳ Trạng thái:</strong> Hệ thống đang tạm giữ phòng trên <strong>Dongvan Hotel PMS</strong> trong <strong>15 phút</strong>. Nếu sau 15 phút khách chưa thanh toán cọc, giữ phòng sẽ tự động hủy để mở lại trên website.
+      </div>
       <table style="width:100%;border-collapse:collapse;font-size:14px;color:#2b211b;">
         <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;width:38%;">Khách hàng</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;"><strong>${esc(p.guestName)}</strong></td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">SĐT / Zalo / WhatsApp</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;"><strong>${esc(p.phone)}</strong></td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Email khách</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;">${esc(p.email || "—")}</td></tr>
+        <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Phương án khách chọn</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;"><strong style="color:${isStaffContact ? "#b45309" : "#15803d"};">${payLabel}</strong></td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Hạng phòng</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;"><strong>${roomsText}</strong></td></tr>
-        <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Phòng PMS gợi ý</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;">${assigned}</td></tr>
+        <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Phòng đang giữ tạm</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;"><strong>${assigned}</strong></td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Nhận / Trả phòng</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;"><strong>${fmtDate(p.checkin)} → ${fmtDate(p.checkout)}</strong> (${esc(p.nights || 1)} đêm)</td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Số khách</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;">${esc(p.adults || 2)} người lớn${Number(p.child6To10) > 0 ? `, ${esc(p.child6To10)} trẻ 6–10t` : ""}${Number(p.extraBeds) > 0 ? `, ${esc(p.extraBeds)} giường phụ` : ""}</td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #efe7dc;color:#6e5d52;">Tổng tạm tính</td><td style="padding:8px 0;border-bottom:1px solid #efe7dc;"><strong style="color:#521807;font-size:16px;">${fmtVnd(p.estimatedTotal)}</strong> (Cọc 50%: ${fmtVnd(p.depositAmount)})</td></tr>
-        <tr><td style="padding:8px 0;color:#6e5d52;">Ghi chú khách</td><td style="padding:8px 0;">${esc(p.notes || "Không có")}</td></tr>
+        <tr><td style="padding:8px 0;color:#6e5d52;">Ghi chú / Giờ nhận-trả</td><td style="padding:8px 0;">${esc(p.notes || "Không có")}</td></tr>
       </table>
       <div style="margin-top:18px;padding:12px 14px;background:#f4ece0;border-radius:8px;font-size:13px;color:#521807;">
-        <strong>Thao tác lễ tân:</strong> Mở Dongvan Hotel PMS → mục <strong>Đoàn chờ cọc</strong> → liên hệ khách qua SĐT/Zalo <strong>${esc(p.phone)}</strong> → sau khi khách chuyển khoản BIDV 8695558888, bấm <strong>Chốt cọc → Thành phòng</strong> &amp; xác nhận thanh toán để hệ thống gửi email xác nhận thành công cho khách.
+        <strong>Thao tác lễ tân:</strong> Mở app <strong>Dongvan Hotel PMS</strong> → mục <strong>⏳ Chờ cọc / 🔔 Thông báo</strong> → liên hệ khách qua SĐT/Zalo <strong>${esc(p.phone)}</strong> → sau khi khách chuyển khoản BIDV 8695558888, bấm <strong>Chốt cọc → Thành phòng</strong> &amp; xác nhận thanh toán để gửi <strong>Phiếu xác nhận đặt phòng</strong> cho khách.
       </div>
     </div>
   </div>`;
@@ -88,47 +96,50 @@ function buildGuestConfirmationHtml(p: Record<string, unknown>): string {
   const remaining = Math.max(0, total - paid);
 
   return `
-  <div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;background:#f7f3ec;padding:24px;border-radius:14px;">
-    <div style="background:#521807;color:#fff8ee;padding:26px;border-radius:12px 12px 0 0;text-align:center;">
-      <div style="font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:#e8c594;">XÁC NHẬN ĐẶT PHÒNG THÀNH CÔNG • BOOKING CONFIRMED</div>
-      <h1 style="margin:8px 0 4px;font-size:24px;">Dongvan Ville du H'mong Hotel</h1>
-      <div style="font-size:13px;opacity:0.88;">Cao nguyên đá Đồng Văn • Hà Giang, Việt Nam</div>
+  <div style="font-family:Arial,Helvetica,sans-serif;max-width:660px;margin:0 auto;background:#f7f3ec;padding:24px;border-radius:14px;">
+    <div style="background:#521807;color:#fff8ee;padding:28px 26px;border-radius:12px 12px 0 0;text-align:center;">
+      <div style="font-size:12px;letter-spacing:1.8px;text-transform:uppercase;color:#e8c594;">PHIẾU XÁC NHẬN ĐẶT PHÒNG • BOOKING CONFIRMATION VOUCHER</div>
+      <h1 style="margin:8px 0 4px;font-size:25px;">Dongvan Ville du H'mong Hotel</h1>
+      <div style="font-size:13px;opacity:0.9;">Cao nguyên đá Đồng Văn • Hà Giang, Việt Nam • Hotline: 0912 883 025</div>
+      <div style="display:inline-block;margin-top:12px;padding:6px 16px;background:#15803d;color:#ffffff;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:0.6px;">✓ ĐÃ XÁC NHẬN THANH TOÁN • CONFIRMED</div>
     </div>
     <div style="background:#ffffff;padding:26px;border-radius:0 0 12px 12px;border:1px solid #e6dccf;border-top:none;">
       <p style="margin:0 0 14px;font-size:15px;color:#2b211b;">
         Kính chào Quý khách <strong>${esc(p.guestName)}</strong>,
       </p>
       <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#3d3028;">
-        <strong>Dongvan Ville du H'mong Hotel</strong> trân trọng xác nhận đã nhận được thanh toán của Quý khách. Đặt phòng của Quý khách đã được <strong>xác nhận thành công</strong> với thông tin chi tiết dưới đây:
+        <strong>Dongvan Ville du H'mong Hotel</strong> trân trọng gửi tới Quý khách <strong>Phiếu Xác Nhận Đặt Phòng chính thức</strong> sau khi hệ thống xác nhận đã nhận thanh toán thành công:
       </p>
 
-      <div style="background:#f9f5ef;border:1px solid #e6dccf;border-radius:10px;padding:16px 18px;margin-bottom:18px;">
+      <div style="background:#f9f5ef;border:1.5px solid #d9c8b2;border-radius:10px;padding:16px 18px;margin-bottom:18px;">
         <table style="width:100%;border-collapse:collapse;font-size:14px;color:#2b211b;">
-          <tr><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;width:42%;">Mã đặt phòng</td><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;"><strong style="color:#521807;">${esc(p.bookingCode || "DVH")}</strong></td></tr>
-          <tr><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Phòng đã giữ</td><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;"><strong>${esc(roomDisplay)}</strong></td></tr>
-          <tr><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Nhận phòng (Check-in)</td><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;"><strong>${fmtDate(p.checkin)}</strong> (sau 14:00)</td></tr>
-          <tr><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Trả phòng (Check-out)</td><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;"><strong>${fmtDate(p.checkout)}</strong> (trước 12:00)</td></tr>
-          <tr><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Tổng tiền phòng</td><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;"><strong>${fmtVnd(total)}</strong></td></tr>
-          <tr><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Đã thanh toán xác nhận</td><td style="padding:7px 0;border-bottom:1px solid #ebe2d5;"><strong style="color:#15803d;">✓ ${fmtVnd(paid)}</strong></td></tr>
-          <tr><td style="padding:7px 0;color:#6e5d52;">Còn lại thanh toán khi đến</td><td style="padding:7px 0;"><strong>${fmtVnd(remaining)}</strong></td></tr>
+          <tr><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;width:44%;">Mã phiếu / Booking Code</td><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;"><strong style="color:#521807;font-size:15px;">${esc(p.bookingCode || "DVH")}</strong></td></tr>
+          <tr><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Tên khách hàng</td><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;"><strong>${esc(p.guestName)}</strong> ${p.phone ? `• ${esc(p.phone)}` : ""}</td></tr>
+          <tr><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Phòng đã xác nhận</td><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;"><strong>${esc(roomDisplay)}</strong></td></tr>
+          <tr><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Nhận phòng (Check-in)</td><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;"><strong>${fmtDate(p.checkin)}</strong> (sau 14:00)</td></tr>
+          <tr><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Trả phòng (Check-out)</td><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;"><strong>${fmtDate(p.checkout)}</strong> (trước 12:00)</td></tr>
+          <tr><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Tổng tiền lưu trú</td><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;"><strong>${fmtVnd(total)}</strong></td></tr>
+          <tr><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;color:#6e5d52;">Số tiền đã thanh toán</td><td style="padding:8px 0;border-bottom:1px solid #ebe2d5;"><strong style="color:#15803d;font-size:15px;">✓ ${fmtVnd(paid)}</strong></td></tr>
+          <tr><td style="padding:8px 0;color:#6e5d52;">Còn lại thanh toán khi nhận phòng</td><td style="padding:8px 0;"><strong style="color:#521807;">${fmtVnd(remaining)}</strong></td></tr>
         </table>
       </div>
 
-      <div style="background:#edf5f1;border:1px solid #cce3d8;border-radius:10px;padding:14px 16px;font-size:13px;color:#1e4b3a;line-height:1.6;">
-        <strong>Tiện ích đã bao gồm trong kỳ nghỉ của Quý khách:</strong><br/>
+      <div style="background:#edf5f1;border:1px solid #cce3d8;border-radius:10px;padding:14px 16px;font-size:13px;color:#1e4b3a;line-height:1.65;margin-bottom:14px;">
+        <strong>Quyền lợi &amp; Tiện ích đã bao gồm:</strong><br/>
         • Buffet sáng hàng ngày tại Tầng 5: <strong>06:30 – 09:30</strong><br/>
-        • Wi-Fi miễn phí (Tầng 1 – Tầng 5), mật khẩu: <strong>88888888</strong><br/>
-        • Trà, cà phê &amp; 02 chai nước khoáng miễn phí mỗi ngày<br/>
+        • Wi-Fi miễn phí toàn khách sạn (Tầng 1 – Tầng 5), mật khẩu: <strong>88888888</strong><br/>
+        • Trà, cà phê &amp; 02 chai nước khoáng miễn phí mỗi ngày • Điều hòa 2 chiều nóng/lạnh<br/>
         • Bãi đậu xe con, xe máy, xe khách miễn phí ngay tại sân khách sạn
+      </div>
+
+      <div style="background:#fcfaf6;border:1px solid #e6dccf;border-radius:10px;padding:12px 15px;font-size:12.5px;color:#5a4a40;line-height:1.6;">
+        <strong>Nội quy Nhận / Trả phòng:</strong> Check-in tiêu chuẩn sau 14:00 (07:00–trước 13:00: 50%; trước 07:00: 100%) • Check-out tiêu chuẩn trước 12:00 (sau 14:00–16:00: 30%; sau 16:00–18:00: 50%; sau 18:00: 100%). Vui lòng xuất trình Phiếu xác nhận này cùng CCCD/Hộ chiếu khi nhận phòng.
       </div>
 
       <p style="margin:18px 0 6px;font-size:13px;color:#5a4a40;line-height:1.6;">
         📍 <strong>Chỉ đường Google Maps:</strong> <a href="https://maps.app.goo.gl/Pei97nPDmJuwmZFC9" style="color:#521807;">Dongvan Ville du H'mong Hotel</a><br/>
         📞 <strong>Hotline / Zalo / WhatsApp (24/7):</strong> 0912 883 025 (+84 912 883 025)<br/>
         ✉️ <strong>Email:</strong> dongvanvilleduhmong@gmail.com
-      </p>
-      <p style="margin:14px 0 0;font-size:13px;color:#6e5d52;">
-        Chúc Quý khách có một hành trình khám phá Cao nguyên đá Đồng Văn thật trọn vẹn!
       </p>
     </div>
   </div>`;
@@ -168,7 +179,10 @@ Deno.serve(async (req: Request) => {
 
     if (type === "new_website_booking") {
       toEmail = hotelEmail;
-      subject = `[Website Booking ${payload.requestCode || ""}] ${payload.guestName || "Khách mới"} (${fmtDate(payload.checkin)} → ${fmtDate(payload.checkout)})`;
+      const prefix = String(payload.paymentChoice || "") === "staff_contact"
+        ? `[CHỜ ĐẶT CỌC 15P • LIÊN HỆ LỄ TÂN ${payload.requestCode || ""}]`
+        : `[CHỜ ĐẶT CỌC 15 PHÚT ${payload.requestCode || ""}]`;
+      subject = `${prefix} ${payload.guestName || "Khách mới"} (${fmtDate(payload.checkin)} → ${fmtDate(payload.checkout)})`;
       html = buildHotelAlertHtml(payload);
       if (payload.email && String(payload.email).includes("@")) {
         replyTo = String(payload.email).trim();
@@ -181,7 +195,7 @@ Deno.serve(async (req: Request) => {
           headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
         });
       }
-      subject = `[Xác nhận đặt phòng thành công ${payload.bookingCode || ""}] Dongvan Ville du H'mong Hotel`;
+      subject = `[Phiếu xác nhận đặt phòng ${payload.bookingCode || ""}] Dongvan Ville du H'mong Hotel`;
       html = buildGuestConfirmationHtml(payload);
       replyTo = hotelEmail;
     } else {

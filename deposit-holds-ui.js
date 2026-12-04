@@ -110,7 +110,7 @@
     const isHk = isHousekeepingRole();
     const holds = isHk ? [] : getHolds();
     const evals = isHk ? [] : getEvaluatedHolds();
-    const waitingEvals = evals.filter((e) => e.hold.status === "waiting");
+    const waitingEvals = evals.filter((e) => e.hold.status === "waiting" && !e.isExpired);
     const waitingCount = waitingEvals.length;
     const conflictCount = waitingEvals.filter((e) => e.hasConflict).length;
 
@@ -382,11 +382,14 @@
         ? Math.round(h.totalAmount / h.roomIds.length)
         : 0;
 
+      const isExpired15m = Boolean(ev.isExpired || h.status === "expired");
       const statusBadge = h.status === "promoted"
         ? `<span class="hold-status-pill is-promoted">✓ Đã chốt thành phòng</span>`
-        : ev.hasConflict
-          ? `<span class="hold-status-pill is-conflict">⚠️ Trùng phòng đã chốt (${ev.conflictedRooms.length}/${h.roomIds.length})</span>`
-          : `<span class="hold-status-pill is-ready">⏳ Sẵn sàng chốt (${h.roomIds.length} phòng trống)</span>`;
+        : isExpired15m
+          ? `<span class="hold-status-pill is-conflict">⏰ Hết 15p — Đã tự động hủy</span>`
+          : ev.hasConflict
+            ? `<span class="hold-status-pill is-conflict">⚠️ Trùng phòng đã chốt (${ev.conflictedRooms.length}/${h.roomIds.length})</span>`
+            : `<span class="hold-status-pill is-ready">⏳ Sẵn sàng chốt (${h.roomIds.length} phòng trống)</span>`;
 
       const roomChips = h.roomIds.map((rid) => {
         const cf = conflictByRoom.get(rid);
@@ -399,7 +402,7 @@
         return `<span class="hold-room-chip is-free">✓ P.${escapeHtml(rid)}</span>`;
       }).join("");
 
-      const conflictBanner = (h.status === "waiting" && ev.hasConflict)
+      const conflictBanner = (h.status === "waiting" && !isExpired15m && ev.hasConflict)
         ? `<div class="hold-conflict-box">
             <strong>⚠️ Trùng phòng đã chốt:</strong> ${ev.conflictedRooms.map((c) => `<b>P.${escapeHtml(c.roomId)}</b> đã thuộc về <b>${escapeHtml(c.guestName || "đoàn khác")}</b>`).join(" • ")}.
             Thông tin liên hệ vẫn được giữ lại để lễ tân gọi báo khách hoặc đổi sang phòng trống khác.
@@ -413,7 +416,7 @@
         : "";
 
       let actionsHtml = "";
-      if (h.status === "waiting" && writable) {
+      if (h.status === "waiting" && !isExpired15m && writable) {
         if (ev.canPromote) {
           actionsHtml = `
             <button type="button" class="btn btn-success btn-sm hold-btn-promote" data-hold-promote="${escapeHtml(h.id)}" ${ui.busy ? "disabled" : ""}>✓ Chọn chốt cọc → Thành phòng</button>
@@ -427,6 +430,10 @@
             <button type="button" class="btn btn-sm btn-danger-ghost" data-hold-delete="${escapeHtml(h.id)}">🗑️ Hủy chờ</button>
           `;
         }
+      } else if (isExpired15m && writable) {
+        actionsHtml = `
+          <button type="button" class="btn btn-sm btn-danger-ghost" data-hold-delete="${escapeHtml(h.id)}">🗑️ Xóa mục đã hết hạn</button>
+        `;
       } else if (h.status === "promoted") {
         const firstBkId = h.promotedBookingIds && h.promotedBookingIds[0];
         actionsHtml = `
@@ -439,18 +446,21 @@
       const phoneHtml = h.phone
         ? `<a class="hold-phone-link" href="tel:${escapeHtml(phoneClean)}">📞 ${escapeHtml(h.phone)}</a>`
         : `<span class="hold-meta-muted">Chưa có SĐT</span>`;
-      const isWebsiteHold = String(h.id || "").startsWith("web_") || /website/i.test(String(h.sourceName || h.createdBy || ""));
+      const isWebsiteHold = String(h.id || "").startsWith("web_") || h.channelKey === "website" || /website/i.test(String(h.sourceName || h.createdBy || ""));
       const webBadge = isWebsiteHold
-        ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:700;margin-right:6px;">🌐 Đặt từ Website</span>`
+        ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:#ccfbf1;color:#115e59;font-size:11px;font-weight:700;margin-right:6px;">🌐 Website</span>`
+        : "";
+      const countdownBadge = (!isExpired15m && h.status === "waiting" && h.expiresAt)
+        ? `<span class="web-hold-countdown-pill" data-hold-expires="${escapeHtml(h.expiresAt)}" style="margin-right:6px;">⏱ 15:00</span>`
         : "";
       const emailHtml = h.email
         ? `<a class="hold-phone-link" href="mailto:${escapeHtml(h.email)}">✉️ ${escapeHtml(h.email)}</a>`
         : "";
 
-      return `<article class="hold-card ${h.status === "promoted" ? "is-promoted" : (ev.hasConflict ? "is-conflict" : "is-ready")}" data-hold-id="${escapeHtml(h.id)}">
+      return `<article class="hold-card ${h.status === "promoted" ? "is-promoted" : (ev.hasConflict || isExpired15m ? "is-conflict" : "is-ready")}" data-hold-id="${escapeHtml(h.id)}">
         <div class="hold-card-head">
           <div class="hold-card-title-wrap">
-            <div class="hold-card-title">${webBadge}${escapeHtml(h.groupName)}</div>
+            <div class="hold-card-title">${webBadge}${countdownBadge}${escapeHtml(h.groupName)}</div>
             <div class="hold-card-sub">
               <span class="hold-channel-tag ch-${escapeHtml(h.channelKey)}">${escapeHtml(chLabel)}</span>
               ${h.tourName ? `<span>🏢 ${escapeHtml(h.tourName)}</span>` : ""}

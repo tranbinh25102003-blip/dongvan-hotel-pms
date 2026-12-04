@@ -215,12 +215,17 @@
             <span id="holds-count-pill" class="holds-count-pill" style="display:none;">0</span>
           </button>
 
+          <button id="btn-open-notifications" class="btn btn-sm btn-notif-trigger" type="button" title="Thông báo booking mới từ các nền tảng &amp; khách Website chờ cọc 15p">
+            <span>🔔</span>
+            <span id="notif-count-badge" class="notif-count-badge" style="display:none;">0</span>
+          </button>
+
           <button id="btn-new-booking" class="btn btn-primary btn-cta-booking" type="button">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span>Đặt phòng</span>
           </button>
 
-          <!-- User Menu (Theme toggle + Logout) -->
+          <!-- User Menu (Theme toggle + Push notifications + Logout) -->
           <div id="user-menu-wrap" class="dropdown-wrap">
             <button id="btn-user-menu" class="btn btn-sm user-menu-trigger" type="button" aria-haspopup="menu" aria-expanded="false" title="Tài khoản &amp; Giao diện">
               <span id="pc-user-avatar" class="user-avatar">NV</span>
@@ -233,6 +238,10 @@
                 <div id="pc-user-role-badge" class="user-menu-role">Lễ tân</div>
               </div>
               <div class="dropdown-divider"></div>
+              <button id="btn-pc-notif-perm" class="dropdown-item" type="button" role="menuitem" title="Bật thông báo đẩy về điện thoại và máy tính">
+                <span class="dropdown-item-icon">🔔</span>
+                <span id="pc-notif-perm-label">Bật thông báo điện thoại / PC</span>
+              </button>
               <button id="btn-theme-toggle" class="dropdown-item" type="button" role="menuitem" title="Đổi giao diện Sáng / Tối">
                 <span id="pc-theme-icon" class="dropdown-item-icon">🌙</span>
                 <span id="pc-theme-label">Chuyển giao diện Tối</span>
@@ -254,6 +263,9 @@
           <button id="btn-issue-alert-dismiss" class="btn btn-sm" type="button" aria-label="Ẩn thông báo">✕</button>
         </div>
       </div>
+
+      <!-- Live 15-Minute Website Deposit Hold Banner (Auto-cancels after 15 min) -->
+      <div id="web-hold-live-banner" class="web-hold-live-banner" style="display:none;" role="status" aria-live="polite"></div>
 
       <!-- Grouped Live Summary KPI Strip ("Hôm nay" & "Tháng này") -->
       <section class="summary-strip" aria-label="Thống kê nhanh">
@@ -711,6 +723,7 @@
               <div class="field">
                 <label for="hold-field-channel">Nguồn / Kênh hỏi phòng</label>
                 <select id="hold-field-channel" class="select">
+                  <option value="website">Website</option>
                   <option value="zalo">Zalo</option>
                   <option value="tour">Gmail</option>
                   <option value="walkin">Khách lẻ</option>
@@ -2038,6 +2051,30 @@
     <p>Sau khi cài, mở biểu tượng Dongvan Hotel và đăng nhập bằng tài khoản nhân viên.</p>
     <form method="dialog"><button>Đóng</button></form>
   </dialog>
+  <!-- In-App Notification Center Modal (Linked Platform Bookings + 15-min Website Deposit Holds) -->
+  <div id="pms-notifications-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pms-notif-title">
+    <div class="modal-box notif-modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="pms-notif-title">🔔 Thông báo đặt phòng &amp; Chờ đặt cọc</h3>
+          <p class="modal-subtitle">Tự động cập nhật booking mới từ Website, Booking.com, Agoda, Airbnb, Zalo, Gmail &amp; ô giữ phòng 15 phút</p>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" id="btn-notif-mark-all-read" class="btn btn-sm">✓ Đã đọc hết</button>
+          <button type="button" id="btn-close-notifications" class="btn btn-icon" aria-label="Đóng">✕</button>
+        </div>
+      </div>
+      <div id="pms-notif-perm-bar" class="notif-perm-bar"></div>
+      <div class="notif-filter-tabs">
+        <button type="button" class="notif-filter-tab active" data-notif-filter="all">Tất cả</button>
+        <button type="button" class="notif-filter-tab" data-notif-filter="website">🌐 Website</button>
+        <button type="button" class="notif-filter-tab" data-notif-filter="ota">🏨 OTA (Booking/Agoda/Airbnb)</button>
+        <button type="button" class="notif-filter-tab" data-notif-filter="holds">⏳ Giữ phòng 15p</button>
+      </div>
+      <div id="pms-notif-list" class="notif-list-body"></div>
+    </div>
+  </div>
+
   <script src="install-app.js"></script>
   <script src="ops24.js"></script>
   <script src="ta-contracts.js"></script>
@@ -2046,6 +2083,7 @@
   <script src="folio.js"></script>
   <script src="supabase-config.js"></script>
   <script src="pms-email-notify.js"></script>
+  <script src="pms-notifications.js"></script>
   <script src="pms-supabase.js"></script>
   <script src="pms-client.js"></script>
   <script src="app.js"></script>

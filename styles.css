@@ -48,6 +48,10 @@
   --ch-zalo-fg: #075985;
   --ch-zalo-solid: #0284c7;
 
+  --ch-website-bg: #ccfbf1;
+  --ch-website-fg: #115e59;
+  --ch-website-solid: #0d9488;
+
   --ch-other-bg: #e0e7ff;
   --ch-other-fg: #3730a3;
   --ch-other-solid: #4f46e5;
@@ -115,6 +119,10 @@
   --ch-zalo-bg: #113850;
   --ch-zalo-fg: #bae6fd;
   --ch-zalo-solid: #0ea5e9;
+
+  --ch-website-bg: #113b39;
+  --ch-website-fg: #99f6e4;
+  --ch-website-solid: #14b8a6;
 
   --ch-other-bg: #262555;
   --ch-other-fg: #c7d2fe;
@@ -1595,6 +1603,7 @@ html, body {
 .booking-block.ch-walkin { background: var(--ch-walkin-bg); color: var(--ch-walkin-fg); border-left-color: var(--ch-walkin-solid); }
 .booking-block.ch-tour { background: var(--ch-tour-bg); color: var(--ch-tour-fg); border-left-color: var(--ch-tour-solid); }
 .booking-block.ch-zalo { background: var(--ch-zalo-bg); color: var(--ch-zalo-fg); border-left-color: var(--ch-zalo-solid); }
+.booking-block.ch-website { background: var(--ch-website-bg); color: var(--ch-website-fg); border-left-color: var(--ch-website-solid); }
 .booking-block.ch-other { background: var(--ch-other-bg); color: var(--ch-other-fg); border-left-color: var(--ch-other-solid); }
 
 .booking-top-row {
@@ -1971,6 +1980,7 @@ html, body {
 .chip-btn.active[data-ch="walkin"] { background: var(--ch-walkin-solid); }
 .chip-btn.active[data-ch="tour"] { background: var(--ch-tour-solid); }
 .chip-btn.active[data-ch="zalo"] { background: var(--ch-zalo-solid); }
+.chip-btn.active[data-ch="website"] { background: var(--ch-website-solid); }
 .chip-btn.active[data-ch="other"] { background: var(--ch-other-solid); }
 
 /* Payment Box */
@@ -6128,4 +6138,230 @@ td.grid-cell.is-vacant.has-deposit-holds {
   .fin-acct-split-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ==========================================================================
+   v2.7.1 — Notification Center, Live 15-Min Website Deposit Hold & Website Tag
+   ========================================================================== */
+.hold-channel-tag.ch-website,
+.notif-ch-pill.ch-website {
+  background: var(--ch-website-bg);
+  color: var(--ch-website-fg);
+}
+.notif-ch-pill.ch-booking { background: var(--ch-booking-bg); color: var(--ch-booking-fg); }
+.notif-ch-pill.ch-agoda { background: var(--ch-agoda-bg); color: var(--ch-agoda-fg); }
+.notif-ch-pill.ch-airbnb { background: var(--ch-airbnb-bg); color: var(--ch-airbnb-fg); }
+.notif-ch-pill.ch-walkin { background: var(--ch-walkin-bg); color: var(--ch-walkin-fg); }
+.notif-ch-pill.ch-tour { background: var(--ch-tour-bg); color: var(--ch-tour-fg); }
+.notif-ch-pill.ch-zalo { background: var(--ch-zalo-bg); color: var(--ch-zalo-fg); }
+.notif-ch-pill.ch-other { background: var(--ch-other-bg); color: var(--ch-other-fg); }
+
+.btn-notif-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+}
+.btn-notif-trigger.has-unread {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+}
+.notif-count-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.web-hold-live-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 16px 4px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1.5px solid #f59e0b;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.14);
+}
+.web-hold-live-banner.is-mobile {
+  margin: 8px 0 6px;
+  padding: 10px 12px;
+}
+.web-hold-live-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.web-hold-live-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: #78350f;
+}
+.web-hold-live-info strong {
+  font-size: 13px;
+  color: #92400e;
+}
+.web-hold-contact-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  margin: 2px 0;
+}
+.web-hold-live-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.web-hold-countdown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #f59e0b;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.notif-modal-box {
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-primary, #0f172a);
+  border: 1px solid var(--border-subtle, #e2e8f0);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+  max-width: 620px;
+  width: 94vw;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.notif-perm-bar {
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+.notif-perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.notif-perm-row.is-granted { color: #065f46; }
+.notif-perm-row.is-denied { color: #b91c1c; }
+.notif-filter-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.notif-filter-tab {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notif-filter-tab.active {
+  background: var(--accent, #1d4ed8);
+  border-color: var(--accent, #1d4ed8);
+  color: #ffffff;
+}
+.notif-list-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notif-section-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+.notif-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.notif-card:hover {
+  border-color: var(--accent, #1d4ed8);
+}
+.notif-card.is-unread {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+.notif-card.is-hold {
+  background: #fffbeb;
+  border-color: #f59e0b;
+}
+.notif-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.notif-ch-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.notif-time {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.notif-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+.notif-card-body {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.notif-empty {
+  text-align: center;
+  padding: 28px 14px;
+  font-size: 13px;
+  color: var(--text-muted);
 }

@@ -271,10 +271,17 @@
             </div>
           </div>
 
-          <button id="m-btn-open-holds" class="m-holds-btn" type="button" title="Danh sách đoàn chờ cọc">
-            <span>⏳ Danh sách đoàn chờ cọc</span>
-            <span id="m-holds-badge" class="m-holds-badge" style="display:none;">0</span>
-          </button>
+          <div style="display:flex; gap:8px; align-items:stretch;">
+            <button id="m-btn-open-holds" class="m-holds-btn" style="flex:1;" type="button" title="Danh sách đoàn chờ cọc">
+              <span>⏳ Chờ cọc</span>
+              <span id="m-holds-badge" class="m-holds-badge" style="display:none;">0</span>
+            </button>
+            <button id="m-btn-open-notifications" class="m-holds-btn m-notif-btn" style="flex:1;" type="button" title="Trung tâm thông báo đặt phòng mới &amp; giữ phòng 15p">
+              <span>🔔 Thông báo</span>
+              <span id="m-notif-badge" class="m-holds-badge is-conflict" style="display:none;">0</span>
+            </button>
+          </div>
+          <div id="m-web-hold-live-banner" class="web-hold-live-banner is-mobile" style="display:none;" role="status" aria-live="polite"></div>
 
           <div class="m-date-bar">
             <button id="m-btn-prev-day" class="m-date-btn" type="button" aria-label="Ngày trước">◀</button>

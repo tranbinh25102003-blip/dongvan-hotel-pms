@@ -94,6 +94,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'VALIDATION_ERROR', 'error', 'Số đêm lưu trú phải từ 1 đến 60 đêm.');
   END IF;
 
+  -- 1. Confirmed bookings occupying rooms on [v_ci, v_co)
   SELECT COALESCE(array_agg(DISTINCT b.room_id), ARRAY[]::TEXT[])
     INTO v_occupied
     FROM public.pms_bookings b
@@ -101,6 +102,22 @@ BEGIN
      AND b.checkin < v_co
      AND b.checkout > v_ci
      AND LOWER(COALESCE(b.payload->>'status', 'confirmed')) NOT IN ('cancelled', 'canceled', 'no_show');
+
+  -- 2. Also exclude rooms currently under an ACTIVE non-expired 15-minute website deposit hold
+  SELECT COALESCE(v_occupied, ARRAY[]::TEXT[]) || COALESCE(array_agg(DISTINCT rid), ARRAY[]::TEXT[])
+    INTO v_occupied
+    FROM (
+      SELECT jsonb_array_elements_text(COALESCE(h->'roomIds', '[]'::jsonb)) AS rid
+        FROM public.pms_meta m,
+             jsonb_array_elements(COALESCE(m.value->'holds', '[]'::jsonb)) AS h
+       WHERE m.key = 'deposit_holds_v1'
+         AND COALESCE(h->>'status', '') = 'waiting'
+         AND COALESCE(h->>'holdType', '') = 'website_15m'
+         AND COALESCE(h->>'checkin', '') < v_co
+         AND COALESCE(h->>'checkout', '') > v_ci
+         AND COALESCE(h->>'expiresAt', '') <> ''
+         AND (h->>'expiresAt')::timestamptz > now()
+    ) active_holds;
 
   FOREACH v_cat IN ARRAY v_cats LOOP
     v_rooms := public._pms_category_room_ids(v_cat);
@@ -128,7 +145,7 @@ BEGIN
 END;
 $$;
 
--- 4. Public Direct Website Booking Request RPC (supports single room OR multi-room cart)
+-- 4. Public Direct Website Booking Request RPC (15-min deposit hold + auto-expire + multi-room cart)
 CREATE OR REPLACE FUNCTION public.pms_public_submit_booking_request(
   p_payload JSONB
 )
@@ -140,6 +157,9 @@ AS $$
 DECLARE
   v_now TIMESTAMPTZ := now();
   v_now_iso TEXT := to_char(v_now AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+  v_hold_minutes INTEGER := 15;
+  v_expires_at TIMESTAMPTZ;
+  v_expires_iso TEXT;
   v_req_code TEXT;
   v_ci TEXT;
   v_co TEXT;
@@ -201,6 +221,10 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'VALIDATION_ERROR', 'error', 'Số đêm lưu trú phải từ 1 đến 60 đêm.');
   END IF;
 
+  v_hold_minutes := LEAST(60, GREATEST(5, COALESCE(NULLIF(p_payload->>'holdMinutes', '')::INTEGER, 15)));
+  v_expires_at := v_now + make_interval(mins => v_hold_minutes);
+  v_expires_iso := to_char(v_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+
   -- Build normalized items array (supports both multi-room cart p_payload->'items' AND single roomCategoryId)
   IF jsonb_typeof(p_payload->'items') = 'array' AND jsonb_array_length(p_payload->'items') > 0 THEN
     v_items := p_payload->'items';
@@ -230,6 +254,20 @@ BEGIN
     FROM public.pms_meta
    WHERE key = 'deposit_holds_v1';
 
+  -- Auto-expire any stale 15-minute website holds (status='waiting' & expiresAt <= v_now)
+  SELECT COALESCE(jsonb_agg(
+    CASE
+      WHEN COALESCE(elem->>'status', '') = 'waiting'
+       AND COALESCE(elem->>'holdType', '') = 'website_15m'
+       AND COALESCE(elem->>'expiresAt', '') <> ''
+       AND (elem->>'expiresAt')::timestamptz <= v_now
+      THEN elem || jsonb_build_object('status', 'expired', 'updatedAt', v_now_iso)
+      ELSE elem
+    END
+  ), '[]'::jsonb)
+    INTO v_holds
+    FROM jsonb_array_elements(COALESCE(v_holds, '[]'::jsonb)) AS elem;
+
   -- Idempotency check
   SELECT elem INTO v_existing
     FROM jsonb_array_elements(COALESCE(v_holds, '[]'::jsonb)) AS elem
@@ -242,11 +280,13 @@ BEGIN
       'idempotentHit', true,
       'holdId', v_hold_id,
       'requestCode', v_req_code,
+      'holdMinutes', v_hold_minutes,
+      'expiresAt', COALESCE(v_existing->>'expiresAt', v_expires_iso),
       'assignedRooms', COALESCE(v_existing->'roomIds', '[]'::jsonb)
     );
   END IF;
 
-  -- Find all currently occupied rooms across [v_ci, v_co)
+  -- Find all currently occupied rooms across [v_ci, v_co) (confirmed bookings + active 15m website holds)
   SELECT COALESCE(array_agg(DISTINCT b.room_id), ARRAY[]::TEXT[])
     INTO v_occupied
     FROM public.pms_bookings b
@@ -254,6 +294,19 @@ BEGIN
      AND b.checkin < v_co
      AND b.checkout > v_ci
      AND LOWER(COALESCE(b.payload->>'status', 'confirmed')) NOT IN ('cancelled', 'canceled', 'no_show');
+
+  SELECT COALESCE(v_occupied, ARRAY[]::TEXT[]) || COALESCE(array_agg(DISTINCT rid), ARRAY[]::TEXT[])
+    INTO v_occupied
+    FROM (
+      SELECT jsonb_array_elements_text(COALESCE(h->'roomIds', '[]'::jsonb)) AS rid
+        FROM jsonb_array_elements(COALESCE(v_holds, '[]'::jsonb)) AS h
+       WHERE COALESCE(h->>'status', '') = 'waiting'
+         AND COALESCE(h->>'holdType', '') = 'website_15m'
+         AND COALESCE(h->>'checkin', '') < v_co
+         AND COALESCE(h->>'checkout', '') > v_ci
+         AND COALESCE(h->>'expiresAt', '') <> ''
+         AND (h->>'expiresAt')::timestamptz > v_now
+    ) active_holds;
 
   -- Allocate rooms for each requested category in the cart
   FOR v_item IN SELECT * FROM jsonb_array_elements(v_items) LOOP
@@ -286,14 +339,14 @@ BEGIN
   END IF;
 
   v_guests_per_room := GREATEST(1, LEAST(10, CEIL(v_adults::NUMERIC / v_total_qty)::INTEGER));
-  v_deadline := to_char(LEAST(v_ci_date, CURRENT_DATE + 3), 'YYYY-MM-DD');
+  v_deadline := to_char(CURRENT_DATE, 'YYYY-MM-DD');
 
   v_note_full := LEFT(
-    '[Website] ' || array_to_string(v_room_summary_parts, ' + ')
+    '[Website • Giữ cọc ' || v_hold_minutes::TEXT || 'p] ' || array_to_string(v_room_summary_parts, ' + ')
     || ' | ' || v_adults::TEXT || ' NL'
     || CASE WHEN v_child610 > 0 THEN ', ' || v_child610::TEXT || ' trẻ 6-10t' ELSE '' END
     || CASE WHEN v_extra_beds > 0 THEN ', ' || v_extra_beds::TEXT || ' giường phụ' ELSE '' END
-    || ' | TT: ' || CASE v_pay_choice WHEN 'full_100' THEN '100% BIDV' WHEN 'staff_contact' THEN 'Cần tư vấn trước' ELSE 'Cọc 50% BIDV' END
+    || ' | TT: ' || CASE v_pay_choice WHEN 'full_100' THEN '100% BIDV' WHEN 'staff_contact' THEN 'Yêu cầu lễ tân liên hệ' ELSE 'Cọc 50% BIDV' END
     || CASE WHEN v_email <> '' THEN ' | Email: ' || v_email ELSE '' END
     || CASE WHEN v_notes <> '' THEN ' | Ghi chú: ' || v_notes ELSE '' END,
     580
@@ -302,19 +355,23 @@ BEGIN
   v_new_hold := jsonb_build_object(
     'id', v_hold_id,
     'groupName', LEFT('[Web] ' || v_guest_name, 120),
-    'tourName', 'Đặt trực tiếp Website',
+    'tourName', 'Website chính thức',
     'bookingCode', v_req_code,
     'contactName', v_guest_name,
     'phone', v_phone,
     'email', v_email,
-    'channelKey', 'direct',
-    'sourceName', 'Website trực tiếp',
+    'channelKey', 'website',
+    'sourceName', 'Website',
     'roomIds', to_jsonb(v_chosen_rooms),
     'checkin', v_ci,
     'checkout', v_co,
     'guestsPerRoom', v_guests_per_room,
     'totalAmount', ROUND(v_est_total),
     'depositDeadline', v_deadline,
+    'holdType', 'website_15m',
+    'holdDurationMinutes', v_hold_minutes,
+    'expiresAt', v_expires_iso,
+    'paymentChoice', v_pay_choice,
     'note', v_note_full,
     'status', 'waiting',
     'promotedAt', '',
@@ -341,11 +398,11 @@ BEGIN
   INSERT INTO public.pms_email_logs (id, event_type, recipient, booking_code, status, detail)
   VALUES (
     'em_' || LOWER(v_req_code) || '_web',
-    'new_website_booking',
+    'new_website_booking_hold_15m',
     'dongvanvilleduhmong@gmail.com',
     v_req_code,
     'recorded',
-    LEFT(v_guest_name || ' (' || v_phone || ') — ' || array_to_string(v_room_summary_parts, ' + '), 240)
+    LEFT(v_guest_name || ' (' || v_phone || ') — ' || array_to_string(v_room_summary_parts, ' + ') || ' [15m hold]', 240)
   )
   ON CONFLICT (id) DO NOTHING;
 
@@ -353,6 +410,8 @@ BEGIN
     'ok', true,
     'holdId', v_hold_id,
     'requestCode', v_req_code,
+    'holdMinutes', v_hold_minutes,
+    'expiresAt', v_expires_iso,
     'assignedRooms', to_jsonb(v_chosen_rooms),
     'totalRoomsRequested', v_total_qty
   );

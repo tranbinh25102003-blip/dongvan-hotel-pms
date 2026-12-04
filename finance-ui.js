@@ -585,6 +585,9 @@
       : `<div class="fin-empty" style="padding:10px;">Chưa có phiếu thu nào trong sổ giao dịch cho ${summary.isGroupSharedLedger ? "đoàn" : "đơn"} này.</div>`;
 
     const guestEmailDetected = root.PMSEmailNotify ? root.PMSEmailNotify.extractGuestEmail(booking) : "";
+    const voucherBtnHtml = (summary.netPaid > 0 || !isCancelled)
+      ? `<button type="button" class="btn btn-sm btn-primary" data-fin-open-voucher="${escapeHtml(booking.id)}" title="Tạo &amp; In/Lưu PDF Phiếu xác nhận đặt phòng gửi khách sau khi thanh toán">🎫 Phiếu xác nhận</button>`
+      : "";
     const sendEmailBtnHtml = (summary.netPaid > 0 || guestEmailDetected)
       ? `<button type="button" class="btn btn-sm" data-fin-send-guest-email="${escapeHtml(booking.id)}" title="${guestEmailDetected ? `Gửi email xác nhận tới ${escapeHtml(guestEmailDetected)}` : "Nhập email & gửi xác nhận đặt phòng thành công"}">📧 ${guestEmailDetected ? "Gửi Email XN khách" : "Email XN khách"}</button>`
       : "";
@@ -596,6 +599,7 @@
           ${statusBadge}
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${voucherBtnHtml}
           ${sendEmailBtnHtml}
           <button type="button" class="btn btn-sm" data-fin-open-ar-search="${escapeHtml(summary.groupCodeDisplay || booking.guestName || "")}">Xem trong Công nợ ↗</button>
         </div>
@@ -4272,6 +4276,20 @@
         } else {
           showToast((res && res.error) || "Không thể xác minh chứng từ chuyển tiếp.", "error");
         }
+        return;
+      }
+
+      // 1-click Open Printable Booking Confirmation Voucher (Phiếu xác nhận đặt phòng)
+      if (btn.dataset.finOpenVoucher) {
+        const bkId = btn.dataset.finOpenVoucher;
+        const bk = getBookings().find((b) => b.id === bkId);
+        if (!bk || !root.PMSEmailNotify || typeof root.PMSEmailNotify.openBookingVoucher !== "function") return;
+        const summary = buildBookingPaymentSummary(bkId, getBookings(), getFinanceState());
+        const groupBks = bk.bookingCode
+          ? getBookings().filter((b) => b.bookingCode === bk.bookingCode && !isBookingCancelled(b))
+          : [bk];
+        root.PMSEmailNotify.openBookingVoucher(bk, summary, groupBks);
+        showToast("🎫 Đã mở Phiếu xác nhận đặt phòng — bấm In / Lưu PDF để gửi khách!", "success");
         return;
       }
 

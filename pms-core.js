@@ -93,6 +93,7 @@
   ]);
 
   const CHANNELS = Object.freeze([
+    { key: "website", label: "Website", short: "Website", hex: "#0d9488", colorVar: "var(--ch-website-solid)", bgVar: "var(--ch-website-bg)", fgVar: "var(--ch-website-fg)" },
     { key: "booking", label: "Booking.com", short: "Booking", hex: "#2563eb", colorVar: "var(--ch-booking-solid)", bgVar: "var(--ch-booking-bg)", fgVar: "var(--ch-booking-fg)" },
     { key: "agoda", label: "Agoda", short: "Agoda", hex: "#ea580c", colorVar: "var(--ch-agoda-solid)", bgVar: "var(--ch-agoda-bg)", fgVar: "var(--ch-agoda-fg)" },
     { key: "airbnb", label: "Airbnb", short: "Airbnb", hex: "#e11d48", colorVar: "var(--ch-airbnb-solid)", bgVar: "var(--ch-airbnb-bg)", fgVar: "var(--ch-airbnb-fg)" },
@@ -105,6 +106,7 @@
   const VALID_CHANNEL_KEYS = new Set(CHANNELS.map((c) => c.key));
 
   const CODE_PLACEHOLDERS = Object.freeze({
+    website: "VD: DVH-261204-AB12",
     booking: "VD: 4829103847",
     agoda: "VD: 129384756",
     airbnb: "VD: HM4K9X2P8Q",
@@ -478,6 +480,7 @@
   function detectChannelKey(src, fallback = "other") {
     const s = String(src || "").trim().toLowerCase();
     if (!s) return fallback;
+    if (s.includes("website") || s === "web" || s.includes("[web]") || s.includes("web trực tiếp")) return "website";
     if (s.includes("booking")) return "booking";
     if (s.includes("agoda")) return "agoda";
     if (s.includes("airbnb")) return "airbnb";
@@ -3351,8 +3354,17 @@
 
   /* -------------------- Deposit Waitlist Holds Engine (Chờ cọc nhiều đoàn) -------------------- */
 
-  const DEPOSIT_HOLD_STATUSES = Object.freeze(["waiting", "promoted", "cancelled"]);
+  const DEPOSIT_HOLD_STATUSES = Object.freeze(["waiting", "promoted", "cancelled", "expired"]);
   const ROOM_ORDER_INDEX = Object.freeze(Object.fromEntries(ROOMS.map((r, idx) => [r.id, idx])));
+
+  function isDepositHoldExpired(hold, nowMs = Date.now()) {
+    if (!hold || typeof hold !== "object") return false;
+    if (hold.status === "expired") return true;
+    if (hold.status !== "waiting") return false;
+    if (!hold.expiresAt) return false;
+    const expMs = Date.parse(hold.expiresAt);
+    return Number.isFinite(expMs) && expMs <= nowMs;
+  }
 
   function sanitizeDepositHold(raw) {
     if (!raw || typeof raw !== "object") {
@@ -3419,6 +3431,12 @@
       ? clean.promotedBookingIds.map((x) => sanitizeText(x, 80)).filter(Boolean)
       : [];
 
+    const holdType = sanitizeText(clean.holdType, 30);
+    const expiresAt = sanitizeText(clean.expiresAt, 40);
+    const rawDur = Number(clean.holdDurationMinutes);
+    const holdDurationMinutes = Number.isFinite(rawDur) && rawDur > 0 ? Math.min(1440, Math.round(rawDur)) : 0;
+    const paymentChoice = sanitizeText(clean.paymentChoice, 30);
+
     return {
       ok: true,
       hold: {
@@ -3437,6 +3455,10 @@
         guestsPerRoom,
         totalAmount,
         depositDeadline,
+        holdType,
+        holdDurationMinutes,
+        expiresAt,
+        paymentChoice,
         note: sanitizeText(clean.note, 600),
         status,
         promotedAt: status === "promoted" ? sanitizeText(clean.promotedAt, 40) : "",
@@ -3456,7 +3478,7 @@
       const res = sanitizeDepositHold(rawList[i]);
       if (res.ok) byId.set(res.hold.id, res.hold);
     }
-    const statusRank = { waiting: 0, promoted: 1, cancelled: 2 };
+    const statusRank = { waiting: 0, promoted: 1, expired: 2, cancelled: 3 };
     return [...byId.values()].sort((a, b) => {
       const rDiff = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
       if (rDiff !== 0) return rDiff;
@@ -3490,9 +3512,10 @@
       }
     }
 
+    const isExpired = isDepositHoldExpired(hold);
     const hasConflict = conflictedRooms.length > 0;
     const allConflicted = roomIds.length > 0 && availableRoomIds.length === 0;
-    const canPromote = Boolean(hold && hold.status === "waiting" && roomIds.length > 0 && !hasConflict);
+    const canPromote = Boolean(hold && hold.status === "waiting" && !isExpired && roomIds.length > 0 && !hasConflict);
 
     return {
       hold,
@@ -3500,6 +3523,7 @@
       availableRoomIds,
       hasConflict,
       allConflicted,
+      isExpired,
       canPromote
     };
   }
@@ -3512,10 +3536,12 @@
     const daysInMonth = getDaysInMonth(year, month);
     const monthStart = formatDateISO(year, month, 1);
     const monthEndExcl = addDaysISO(formatDateISO(year, month, daysInMonth), 1);
+    const nowMs = Date.now();
 
     for (let i = 0; i < list.length; i++) {
       const hold = list[i];
       if (!hold || hold.status !== "waiting") continue;
+      if (isDepositHoldExpired(hold, nowMs)) continue;
       if (!datesOverlap(hold.checkin, hold.checkout, monthStart, monthEndExcl)) continue;
       const evalStatus = evaluateDepositHoldStatus(hold, bookings);
       const startISO = hold.checkin > monthStart ? hold.checkin : monthStart;
@@ -7579,6 +7605,7 @@
     FINANCE_KEY,
     DEPOSIT_HOLDS_KEY,
     DEPOSIT_HOLD_STATUSES,
+    isDepositHoldExpired,
     sanitizeDepositHold,
     sanitizeDepositHoldsList,
     evaluateDepositHoldStatus,

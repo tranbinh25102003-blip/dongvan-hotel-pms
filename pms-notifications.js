@@ -1,0 +1,712 @@
+/* ==========================================================================
+   Dongvan Ville du H'mong Hotel PMS — Notification Center & PWA Push Engine
+   (pms-notifications.js)
+   - In-app Notification Center (🔔) for PC & Mobile: tracks incoming bookings
+     from Website, Booking.com, Agoda, Airbnb, Zalo, Gmail & 15-min deposit holds.
+   - Live 15-minute Website Deposit Hold bar + automatic 15-min expiry sweep.
+   - Native OS Notifications on Phone & PC (when installed as PWA) via Service
+     Worker showNotification + App Badge API + gentle audible chime.
+   ========================================================================== */
+
+(function initPMSNotifications(root) {
+  "use strict";
+
+  const STORAGE_KEY = "dv_pms_notif_feed_v1";
+  const SOUND_KEY = "dv_pms_notif_sound_v1";
+  const MAX_FEED = 60;
+
+  const state = {
+    initialized: false,
+    drawerOpen: false,
+    filter: "all", // "all" | "website" | "ota" | "holds"
+    knownBookingIds: new Set(),
+    knownHoldIds: new Set(),
+    notifiedExpiredIds: new Set(),
+    feed: [],
+    soundEnabled: true,
+    expiryBusy: false,
+    tickTimer: null,
+    sweepTimer: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatDateVN(iso) {
+    const s = String(iso || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const [y, m, d] = s.split("-");
+    return `${d}/${m}/${y}`;
+  }
+
+  function formatVND(amount) {
+    const n = Math.round(Number(amount) || 0);
+    return `${n.toLocaleString("vi-VN")} đ`;
+  }
+
+  function formatClock(iso) {
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "";
+      return d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) + " • " +
+        d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
+    } catch {
+      return "";
+    }
+  }
+
+  function formatCountdown(expiresAt) {
+    const expMs = Date.parse(expiresAt || "");
+    if (!Number.isFinite(expMs)) return "";
+    const leftSec = Math.max(0, Math.floor((expMs - Date.now()) / 1000));
+    const mm = String(Math.floor(leftSec / 60)).padStart(2, "0");
+    const ss = String(leftSec % 60).padStart(2, "0");
+    return `${mm}:${ss}`;
+  }
+
+  function loadFeed() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      state.feed = Array.isArray(parsed) ? parsed.slice(0, MAX_FEED) : [];
+    } catch {
+      state.feed = [];
+    }
+    try {
+      const snd = localStorage.getItem(SOUND_KEY);
+      state.soundEnabled = snd !== "0";
+    } catch {
+      state.soundEnabled = true;
+    }
+  }
+
+  function saveFeed() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.feed.slice(0, MAX_FEED)));
+    } catch { /* quota ignored */ }
+  }
+
+  function playChime() {
+    if (!state.soundEnabled) return;
+    try {
+      const AudioCtx = root.AudioContext || root.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [880, 1174.66];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.12 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 0.28);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.12);
+        osc.stop(now + idx * 0.12 + 0.3);
+      });
+      setTimeout(() => { try { ctx.close(); } catch {} }, 800);
+    } catch { /* autoplay policy */ }
+  }
+
+  function getNotificationPermission() {
+    if (typeof Notification === "undefined") return "unsupported";
+    return Notification.permission || "default";
+  }
+
+  async function requestDevicePermission() {
+    if (typeof Notification === "undefined") {
+      showToast("Trình duyệt này chưa hỗ trợ thông báo đẩy hệ thống.", "error");
+      return "unsupported";
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      renderDrawer();
+      updatePermissionLabels();
+      if (perm === "granted") {
+        showToast("✓ Đã bật thông báo về điện thoại / máy tính!", "success");
+        dispatchDeviceNotification({
+          title: "Dongvan Hotel PMS — Đã bật thông báo!",
+          body: "Bạn sẽ nhận thông báo ngay khi có khách chờ đặt cọc 15p từ Website hoặc booking mới từ các nền tảng liên kết.",
+          tag: "dvh-notif-enabled"
+        });
+      } else if (perm === "denied") {
+        showToast("Thông báo đang bị chặn — hãy mở Cài đặt trình duyệt/điện thoại để cho phép Dongvan Hotel gửi thông báo.", "error");
+      }
+      return perm;
+    } catch {
+      return getNotificationPermission();
+    }
+  }
+
+  async function dispatchDeviceNotification({ title, body, tag, refType, refId }) {
+    if (getNotificationPermission() !== "granted") return false;
+    const opts = {
+      body: String(body || ""),
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      tag: tag || `dvh-${Date.now()}`,
+      renotify: true,
+      vibrate: [180, 90, 180],
+      data: { url: "./", refType: refType || "notif", refId: refId || "" }
+    };
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && typeof reg.showNotification === "function") {
+          await reg.showNotification(title, opts);
+          return true;
+        }
+      }
+    } catch { /* fall through to Window Notification */ }
+    try {
+      const n = new Notification(title, opts);
+      n.onclick = () => {
+        try { root.focus(); } catch {}
+        openDrawer();
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function showToast(msg, type = "info") {
+    if (root.PMSAppBridge && typeof root.PMSAppBridge.showToast === "function") {
+      root.PMSAppBridge.showToast(msg, type);
+    }
+  }
+
+  function updateAppBadge(unreadCount) {
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.setAppBadge === "function") {
+        if (unreadCount > 0) navigator.setAppBadge(unreadCount).catch(() => {});
+        else if (typeof navigator.clearAppBadge === "function") navigator.clearAppBadge().catch(() => {});
+      }
+    } catch { /* ignore */ }
+  }
+
+  function pushNotification(item, { notifyOS = true, chime = true } = {}) {
+    if (!item || !item.id) return;
+    if (state.feed.some((x) => x.id === item.id)) return;
+    const entry = {
+      id: item.id,
+      kind: item.kind || "booking", // "website_hold" | "booking" | "hold_expired"
+      channelKey: item.channelKey || "website",
+      channelLabel: item.channelLabel || "Website",
+      title: item.title || "Thông báo mới",
+      body: item.body || "",
+      refType: item.refType || "booking", // "hold" | "booking"
+      refId: item.refId || "",
+      createdAt: item.createdAt || new Date().toISOString(),
+      read: false
+    };
+    state.feed.unshift(entry);
+    if (state.feed.length > MAX_FEED) state.feed.length = MAX_FEED;
+    saveFeed();
+    updateBadges();
+    if (state.drawerOpen) renderDrawer();
+
+    if (chime) playChime();
+    if (notifyOS) {
+      dispatchDeviceNotification({
+        title: entry.title,
+        body: entry.body,
+        tag: entry.id,
+        refType: entry.refType,
+        refId: entry.refId
+      });
+    }
+  }
+
+  function getActiveWebsite15mHolds() {
+    const store = root.pmsClient;
+    const Core = root.PMSCore;
+    if (!store || typeof store.getDepositHolds !== "function") return [];
+    const nowMs = Date.now();
+    return (store.getDepositHolds() || []).filter((h) => {
+      if (!h || h.status !== "waiting") return false;
+      const is15m = h.holdType === "website_15m" || (Boolean(h.expiresAt) && (String(h.id || "").startsWith("web_") || h.channelKey === "website"));
+      if (!is15m) return false;
+      if (Core && typeof Core.isDepositHoldExpired === "function") {
+        return !Core.isDepositHoldExpired(h, nowMs);
+      }
+      return h.expiresAt ? Date.parse(h.expiresAt) > nowMs : true;
+    });
+  }
+
+  function syncFromStore(storeInstance) {
+    const store = storeInstance || root.pmsClient;
+    const Core = root.PMSCore;
+    if (!store) return;
+    const bookings = typeof store.getBookings === "function" ? (store.getBookings() || []) : [];
+    const holds = typeof store.getDepositHolds === "function" ? (store.getDepositHolds() || []) : [];
+
+    // First snapshot on load: seed known IDs + seed recent active website holds so user never misses them
+    if (!state.initialized) {
+      bookings.forEach((b) => { if (b && b.id) state.knownBookingIds.add(b.id); });
+      holds.forEach((h) => { if (h && h.id) state.knownHoldIds.add(h.id); });
+      state.initialized = true;
+
+      // Ensure currently active 15m website holds appear in feed if not already recorded
+      const active15m = getActiveWebsite15mHolds();
+      active15m.forEach((h) => {
+        const feedId = `hold_${h.id}`;
+        if (!state.feed.some((f) => f.id === feedId)) {
+          const roomsStr = (h.roomIds || []).map((r) => `P.${r}`).join(", ");
+          const payNote = h.paymentChoice === "staff_contact" ? " • Khách yêu cầu lễ tân liên hệ" : "";
+          pushNotification({
+            id: feedId,
+            kind: "website_hold",
+            channelKey: "website",
+            channelLabel: "Website",
+            title: `⏳ Khách chờ đặt cọc 15p: ${String(h.groupName || "").replace(/^\[Web\]\s*/i, "")}`,
+            body: `${roomsStr} • ${formatDateVN(h.checkin)} → ${formatDateVN(h.checkout)} • ${formatVND(h.totalAmount)}${payNote}`,
+            refType: "hold",
+            refId: h.id,
+            createdAt: h.createdAt
+          }, { notifyOS: false, chime: false });
+        }
+      });
+
+      renderLiveHoldBanners();
+      updateBadges();
+      return;
+    }
+
+    // Subsequent live syncs: detect brand-new bookings & brand-new website holds!
+    const channels = (Core && Core.CHANNELS) || [];
+    for (let i = 0; i < bookings.length; i++) {
+      const b = bookings[i];
+      if (!b || !b.id || state.knownBookingIds.has(b.id)) continue;
+      state.knownBookingIds.add(b.id);
+      if (Core && typeof Core.isBookingCancelled === "function" && Core.isBookingCancelled(b)) continue;
+      const chObj = channels.find((c) => c.key === b.channelKey);
+      const chLabel = (chObj && chObj.label) || b.sourceName || "Nền tảng liên kết";
+      pushNotification({
+        id: `bk_${b.id}`,
+        kind: "booking",
+        channelKey: b.channelKey || "other",
+        channelLabel: chLabel,
+        title: `📥 Booking mới [${chLabel}]: ${b.guestName || "Khách"}`,
+        body: `P.${b.roomId} • ${formatDateVN(b.checkin)} → ${formatDateVN(b.checkout)} • ${formatVND(b.totalAmount)}${b.bookingCode ? ` • Mã ${b.bookingCode}` : ""}`,
+        refType: "booking",
+        refId: b.id,
+        createdAt: b.createdAt || new Date().toISOString()
+      }, { notifyOS: true, chime: true });
+    }
+
+    for (let i = 0; i < holds.length; i++) {
+      const h = holds[i];
+      if (!h || !h.id || state.knownHoldIds.has(h.id)) continue;
+      state.knownHoldIds.add(h.id);
+      if (h.status !== "waiting") continue;
+      const isWeb = h.holdType === "website_15m" || h.channelKey === "website" || String(h.id).startsWith("web_");
+      const roomsStr = (h.roomIds || []).map((r) => `P.${r}`).join(", ");
+      const payNote = h.paymentChoice === "staff_contact" ? " • CẦN LỄ TÂN LIÊN HỆ NGAY" : "";
+      pushNotification({
+        id: `hold_${h.id}`,
+        kind: "website_hold",
+        channelKey: isWeb ? "website" : (h.channelKey || "zalo"),
+        channelLabel: isWeb ? "Website" : (h.sourceName || "Chờ cọc"),
+        title: isWeb
+          ? `⏳ Khách chờ đặt cọc 15p (Website): ${String(h.groupName || "").replace(/^\[Web\]\s*/i, "")}`
+          : `⏳ Đoàn chờ cọc mới: ${h.groupName}`,
+        body: `${roomsStr} • ${formatDateVN(h.checkin)} → ${formatDateVN(h.checkout)} • ${formatVND(h.totalAmount)}${h.phone ? ` • SĐT ${h.phone}` : ""}${payNote}`,
+        refType: "hold",
+        refId: h.id,
+        createdAt: h.createdAt || new Date().toISOString()
+      }, { notifyOS: true, chime: true });
+    }
+
+    renderLiveHoldBanners();
+    updateBadges();
+  }
+
+  async function sweepExpired15mHolds() {
+    if (state.expiryBusy) return;
+    const store = root.pmsClient;
+    const Core = root.PMSCore;
+    if (!store || !Core || typeof store.getDepositHolds !== "function") return;
+    const holds = store.getDepositHolds() || [];
+    const nowMs = Date.now();
+    const expiredWaiting = holds.filter((h) =>
+      h && h.status === "waiting" &&
+      (h.holdType === "website_15m" || Boolean(h.expiresAt)) &&
+      Core.isDepositHoldExpired(h, nowMs)
+    );
+    if (!expiredWaiting.length) return;
+
+    // Notify in-app & OS about each newly expired 15m hold
+    expiredWaiting.forEach((h) => {
+      if (state.notifiedExpiredIds.has(h.id)) return;
+      state.notifiedExpiredIds.add(h.id);
+      const roomsStr = (h.roomIds || []).map((r) => `P.${r}`).join(", ");
+      pushNotification({
+        id: `exp_${h.id}`,
+        kind: "hold_expired",
+        channelKey: "website",
+        channelLabel: "Tự động hủy 15p",
+        title: `⏰ Hết 15p chờ cọc — Đã tự động hủy giữ phòng`,
+        body: `${String(h.groupName || "").replace(/^\[Web\]\s*/i, "")} (${roomsStr} • ${formatDateVN(h.checkin)}) chưa thanh toán trong 15 phút. Phòng đã mở lại trống.`,
+        refType: "hold",
+        refId: h.id,
+        createdAt: new Date().toISOString()
+      }, { notifyOS: true, chime: false });
+    });
+
+    // Persist status='expired' if current user has write permissions
+    const canWrite = typeof store.can === "function" ? store.can("bookings:write") : true;
+    if (!canWrite || typeof store.saveDepositHolds !== "function") {
+      renderLiveHoldBanners();
+      return;
+    }
+
+    state.expiryBusy = true;
+    try {
+      const nowIso = new Date().toISOString();
+      const expiredSet = new Set(expiredWaiting.map((h) => h.id));
+      const nextHolds = holds.map((h) =>
+        expiredSet.has(h.id) ? { ...h, status: "expired", updatedAt: nowIso } : h
+      );
+      await store.saveDepositHolds(nextHolds);
+    } catch {
+      // Retry next cycle if offline
+    } finally {
+      state.expiryBusy = false;
+      renderLiveHoldBanners();
+      updateBadges();
+    }
+  }
+
+  function renderLiveHoldBanners() {
+    const active = getActiveWebsite15mHolds();
+    const pcBanner = $("web-hold-live-banner");
+    const mBanner = $("m-web-hold-live-banner");
+
+    if (!active.length) {
+      if (pcBanner) pcBanner.style.display = "none";
+      if (mBanner) mBanner.style.display = "none";
+      return;
+    }
+
+    const itemsHtml = active.map((h) => {
+      const name = String(h.groupName || "").replace(/^\[Web\]\s*/i, "");
+      const roomsStr = (h.roomIds || []).map((r) => `P.${r}`).join(", ");
+      const countdown = formatCountdown(h.expiresAt) || "15:00";
+      const contactTag = h.paymentChoice === "staff_contact"
+        ? `<span class="web-hold-contact-tag">📞 Cần liên hệ lễ tân</span>`
+        : "";
+      return `
+        <div class="web-hold-live-item" data-live-hold-id="${escapeHtml(h.id)}">
+          <div class="web-hold-live-info">
+            <strong>⏳ Khách Website đang chờ đặt cọc: ${escapeHtml(name)}</strong>
+            ${contactTag}
+            <span>${escapeHtml(roomsStr)} • ${formatDateVN(h.checkin)} → ${formatDateVN(h.checkout)} • ${formatVND(h.totalAmount)}${h.phone ? ` • 📞 ${escapeHtml(h.phone)}` : ""}</span>
+          </div>
+          <div class="web-hold-live-right">
+            <span class="web-hold-countdown-pill" data-hold-expires="${escapeHtml(h.expiresAt)}">⏱ ${countdown}</span>
+            <button type="button" class="btn btn-sm btn-primary" data-notif-open-hold="${escapeHtml(h.id)}">Mở chốt cọc</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    if (pcBanner) {
+      pcBanner.innerHTML = itemsHtml;
+      pcBanner.style.display = "flex";
+    }
+    if (mBanner) {
+      mBanner.innerHTML = itemsHtml;
+      mBanner.style.display = "flex";
+    }
+  }
+
+  function tickCountdowns() {
+    document.querySelectorAll("[data-hold-expires]").forEach((el) => {
+      const exp = el.getAttribute("data-hold-expires");
+      const val = formatCountdown(exp);
+      el.textContent = val ? `⏱ ${val}` : "⏱ 00:00";
+    });
+  }
+
+  function updateBadges() {
+    const unread = state.feed.filter((x) => !x.read).length;
+    const active15m = getActiveWebsite15mHolds().length;
+    const badgeTotal = unread + active15m;
+
+    const pcBadge = $("notif-count-badge");
+    const mBadge = $("m-notif-badge");
+    const pcBtn = $("btn-open-notifications");
+    const mBtn = $("m-btn-open-notifications");
+
+    if (pcBadge) {
+      pcBadge.textContent = badgeTotal > 99 ? "99+" : String(badgeTotal);
+      pcBadge.style.display = badgeTotal > 0 ? "inline-flex" : "none";
+    }
+    if (mBadge) {
+      mBadge.textContent = badgeTotal > 99 ? "99+" : String(badgeTotal);
+      mBadge.style.display = badgeTotal > 0 ? "inline-flex" : "none";
+    }
+    if (pcBtn) pcBtn.classList.toggle("has-unread", badgeTotal > 0);
+    if (mBtn) mBtn.classList.toggle("has-unread", badgeTotal > 0);
+
+    updateAppBadge(badgeTotal);
+  }
+
+  function updatePermissionLabels() {
+    const perm = getNotificationPermission();
+    const menuLabel = $("pc-notif-perm-label");
+    if (menuLabel) {
+      menuLabel.textContent = perm === "granted"
+        ? "Thông báo thiết bị: Đang bật"
+        : (perm === "denied" ? "Thông báo bị chặn (mở Cài đặt)" : "Bật thông báo điện thoại / PC");
+    }
+  }
+
+  function renderDrawer() {
+    const modal = $("pms-notifications-modal");
+    const body = $("pms-notif-list");
+    const permBar = $("pms-notif-perm-bar");
+    if (!modal || !body) return;
+
+    const perm = getNotificationPermission();
+    if (permBar) {
+      if (perm === "granted") {
+        permBar.innerHTML = `
+          <div class="notif-perm-row is-granted">
+            <span>🔔 <strong>Thông báo điện thoại &amp; máy tính đang BẬT</strong> (nhận báo ngay khi có khách Website chờ cọc hoặc booking mới)</span>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btn-notif-toggle-sound">${state.soundEnabled ? "🔊 Chuông: Bật" : "🔇 Chuông: Tắt"}</button>
+              <button type="button" class="btn btn-sm" id="btn-notif-test-push">Thử báo về máy</button>
+            </div>
+          </div>
+        `;
+      } else if (perm === "denied") {
+        permBar.innerHTML = `
+          <div class="notif-perm-row is-denied">
+            <span>⚠️ Trình duyệt đang chặn thông báo. Hãy vào <strong>Cài đặt trang web → Thông báo → Cho phép</strong> để nhận báo về điện thoại/PC.</span>
+          </div>
+        `;
+      } else if (perm === "default") {
+        permBar.innerHTML = `
+          <div class="notif-perm-row is-default">
+            <span>📲 Cài app lên màn hình chính và bật thông báo để nhận cảnh báo khách đặt phòng như app chính thống!</span>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-notif-enable-push">🔔 Bật thông báo điện thoại / PC</button>
+          </div>
+        `;
+      } else {
+        permBar.innerHTML = `
+          <div class="notif-perm-row is-default">
+            <span>🔔 Để nhận thông báo đẩy trên iPhone/iPad: mở bằng Safari → Chia sẻ → <strong>Thêm vào MH chính</strong> (iOS 16.4+) rồi mở app và bật thông báo.</span>
+          </div>
+        `;
+      }
+    }
+
+    // Active 15-min Website holds pinned on top
+    const active15m = getActiveWebsite15mHolds();
+    const pinnedHtml = active15m.length
+      ? `<div class="notif-pinned-section">
+          <div class="notif-section-title">⏳ ĐANG GIỮ PHÒNG CHỜ ĐẶT CỌC 15 PHÚT (${active15m.length})</div>
+          ${active15m.map((h) => `
+            <div class="notif-card is-hold" data-notif-jump-type="hold" data-notif-jump-id="${escapeHtml(h.id)}">
+              <div class="notif-card-top">
+                <span class="notif-ch-pill ch-website">🌐 Website • Giữ 15p</span>
+                <span class="web-hold-countdown-pill" data-hold-expires="${escapeHtml(h.expiresAt)}">⏱ ${formatCountdown(h.expiresAt)}</span>
+              </div>
+              <div class="notif-card-title">${escapeHtml(String(h.groupName || "").replace(/^\[Web\]\s*/i, ""))} ${h.phone ? `• ${escapeHtml(h.phone)}` : ""}</div>
+              <div class="notif-card-body">Phòng ${(h.roomIds || []).map((r) => `P.${escapeHtml(r)}`).join(", ")} • ${formatDateVN(h.checkin)} → ${formatDateVN(h.checkout)} • ${formatVND(h.totalAmount)}${h.paymentChoice === "staff_contact" ? " • <b>Khách yêu cầu lễ tân liên hệ</b>" : ""}</div>
+            </div>
+          `).join("")}
+        </div>`
+      : "";
+
+    const filtered = state.feed.filter((item) => {
+      if (state.filter === "website") return item.channelKey === "website" || item.kind === "website_hold";
+      if (state.filter === "ota") return ["booking", "agoda", "airbnb"].includes(item.channelKey);
+      if (state.filter === "holds") return item.kind === "website_hold" || item.kind === "hold_expired";
+      return true;
+    });
+
+    const listHtml = filtered.length
+      ? filtered.map((it) => `
+          <div class="notif-card ${it.read ? "is-read" : "is-unread"}" data-notif-id="${escapeHtml(it.id)}" data-notif-jump-type="${escapeHtml(it.refType)}" data-notif-jump-id="${escapeHtml(it.refId)}">
+            <div class="notif-card-top">
+              <span class="notif-ch-pill ch-${escapeHtml(it.channelKey)}">${escapeHtml(it.channelLabel)}</span>
+              <span class="notif-time">${escapeHtml(formatClock(it.createdAt))}</span>
+            </div>
+            <div class="notif-card-title">${escapeHtml(it.title)}</div>
+            <div class="notif-card-body">${escapeHtml(it.body)}</div>
+          </div>
+        `).join("")
+      : `<div class="notif-empty">Chưa có thông báo booking mới nào trong mục này. Mọi đơn đặt phòng mới từ Website, Booking.com, Agoda, Airbnb, Zalo, Gmail sẽ tự động hiển thị tại đây.</div>`;
+
+    body.innerHTML = `${pinnedHtml}<div class="notif-section-title" style="margin-top:${pinnedHtml ? "12px" : "0"};">LỊCH SỬ THÔNG BÁO BOOKING &amp; CHỜ CỌC</div>${listHtml}`;
+
+    document.querySelectorAll("[data-notif-filter]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-notif-filter") === state.filter);
+    });
+  }
+
+  function openDrawer() {
+    const modal = $("pms-notifications-modal");
+    if (!modal) return;
+    state.drawerOpen = true;
+    modal.classList.add("open");
+    renderDrawer();
+  }
+
+  function closeDrawer() {
+    const modal = $("pms-notifications-modal");
+    if (modal) modal.classList.remove("open");
+    state.drawerOpen = false;
+  }
+
+  function markAllRead() {
+    state.feed.forEach((x) => { x.read = true; });
+    saveFeed();
+    updateBadges();
+    if (state.drawerOpen) renderDrawer();
+  }
+
+  function handleJump(refType, refId) {
+    closeDrawer();
+    if (refType === "hold") {
+      if (root.PMSDepositHoldsUI && typeof root.PMSDepositHoldsUI.openAll === "function") {
+        root.PMSDepositHoldsUI.openAll("waiting");
+      }
+      return;
+    }
+    if (refType === "booking" && refId) {
+      if (root.PMSAppBridge && typeof root.PMSAppBridge.openBookingById === "function") {
+        root.PMSAppBridge.openBookingById(refId);
+      } else if (root.PMSMobile && typeof root.PMSMobile.openBooking === "function") {
+        root.PMSMobile.openBooking(refId);
+      }
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener("click", (e) => {
+      if (e.target.closest("#btn-open-notifications") || e.target.closest("#m-btn-open-notifications")) {
+        openDrawer();
+        return;
+      }
+      if (e.target.closest("#btn-close-notifications") || e.target === $("pms-notifications-modal")) {
+        closeDrawer();
+        return;
+      }
+      if (e.target.closest("#btn-notif-mark-all-read")) {
+        markAllRead();
+        return;
+      }
+      if (e.target.closest("#btn-notif-enable-push") || e.target.closest("#btn-pc-notif-perm")) {
+        requestDevicePermission();
+        return;
+      }
+      if (e.target.closest("#btn-notif-test-push")) {
+        playChime();
+        dispatchDeviceNotification({
+          title: "🔔 Thử nghiệm thông báo Dongvan Hotel PMS",
+          body: "Thông báo đẩy trên thiết bị của bạn đang hoạt động chính xác!",
+          tag: `dvh-test-${Date.now()}`
+        });
+        showToast("Đã gửi thông báo thử nghiệm về thiết bị!", "success");
+        return;
+      }
+      if (e.target.closest("#btn-notif-toggle-sound")) {
+        state.soundEnabled = !state.soundEnabled;
+        try { localStorage.setItem(SOUND_KEY, state.soundEnabled ? "1" : "0"); } catch {}
+        renderDrawer();
+        return;
+      }
+      const filterBtn = e.target.closest("[data-notif-filter]");
+      if (filterBtn) {
+        state.filter = filterBtn.getAttribute("data-notif-filter") || "all";
+        renderDrawer();
+        return;
+      }
+      const openHoldBtn = e.target.closest("[data-notif-open-hold]");
+      if (openHoldBtn) {
+        handleJump("hold", openHoldBtn.getAttribute("data-notif-open-hold"));
+        return;
+      }
+      const card = e.target.closest("[data-notif-jump-type]");
+      if (card) {
+        const nid = card.getAttribute("data-notif-id");
+        if (nid) {
+          const entry = state.feed.find((x) => x.id === nid);
+          if (entry && !entry.read) {
+            entry.read = true;
+            saveFeed();
+            updateBadges();
+          }
+        }
+        handleJump(card.getAttribute("data-notif-jump-type"), card.getAttribute("data-notif-jump-id"));
+      }
+    });
+
+    if (navigator.serviceWorker && typeof navigator.serviceWorker.addEventListener === "function") {
+      navigator.serviceWorker.addEventListener("message", (ev) => {
+        const d = ev && ev.data ? ev.data : {};
+        if (d.type === "NOTIF_CLICK") {
+          handleJump(d.refType || "hold", d.refId || "");
+        }
+      });
+    }
+  }
+
+  function start() {
+    loadFeed();
+    bindEvents();
+    updatePermissionLabels();
+    updateBadges();
+
+    // Hook into pmsClient updates once available
+    const attach = () => {
+      const store = root.pmsClient;
+      if (!store) {
+        setTimeout(attach, 250);
+        return;
+      }
+      syncFromStore(store);
+      if (typeof store.subscribe === "function") {
+        store.subscribe(() => syncFromStore(store));
+      }
+      // Run 1-second countdown ticker + 15-second auto-expiry sweep
+      if (!state.tickTimer) state.tickTimer = setInterval(tickCountdowns, 1000);
+      if (!state.sweepTimer) {
+        setTimeout(sweepExpired15mHolds, 2500);
+        state.sweepTimer = setInterval(sweepExpired15mHolds, 15000);
+      }
+    };
+    attach();
+  }
+
+  root.PMSNotifications = {
+    openDrawer,
+    closeDrawer,
+    requestDevicePermission,
+    syncFromStore,
+    pushNotification,
+    sweepExpired15mHolds,
+    renderLiveHoldBanners,
+    getActiveWebsite15mHolds
+  };
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+    else start();
+  }
+})(typeof window !== "undefined" ? window : globalThis);

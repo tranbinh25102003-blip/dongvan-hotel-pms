@@ -6,7 +6,7 @@
      so existing home-screen icons ALWAYS load the newest deployed version.
    ========================================================================== */
 
-const CACHE_NAME = "dongvan-hotel-shell-v31";
+const CACHE_NAME = "dongvan-hotel-shell-v32";
 const isHotelCache = key => /^dongvan-hotel-shell-v[0-9]+$/.test(key);
 const PRECACHE_URLS = [
   "./",
@@ -25,6 +25,7 @@ const PRECACHE_URLS = [
   "./controls-ui.js",
   "./supabase-config.js",
   "./pms-email-notify.js",
+  "./pms-notifications.js",
   "./pms-supabase.js",
   "./pms-client.js",
   "./app.js",
@@ -71,6 +72,49 @@ self.addEventListener("message", (event) => {
       caches.keys().then((keys) => Promise.all(keys.filter(isHotelCache).map((k) => caches.delete(k))))
     );
   }
+});
+
+// Native Phone / Desktop PWA Push & Notification Click Handling
+self.addEventListener("push", (event) => {
+  let data = { title: "Dongvan Hotel PMS", body: "Có thông báo đặt phòng mới." };
+  try {
+    if (event.data) data = { ...data, ...event.data.json() };
+  } catch {
+    if (event.data) data.body = event.data.text();
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      tag: data.tag || "dvh-push",
+      vibrate: [200, 100, 200],
+      data: data.data || { url: "./" }
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const payload = (event.notification && event.notification.data) || {};
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientsList) => {
+      for (const client of clientsList) {
+        if ("focus" in client) {
+          client.focus();
+          client.postMessage({
+            type: "NOTIF_CLICK",
+            refType: payload.refType || "hold",
+            refId: payload.refId || ""
+          });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(payload.url || "./");
+      }
+    })
+  );
 });
 
 self.addEventListener("fetch", (event) => {
