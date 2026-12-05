@@ -418,7 +418,129 @@ BEGIN
 END;
 $$;
 
--- Restrict helper; expose ONLY the two safe public RPCs to anon/authenticated
+-- 5. Public Self-Service Booking Lookup RPC (requires exact bookingCode + matching phone last-4 or email)
+CREATE OR REPLACE FUNCTION public.pms_public_lookup_booking(
+  p_code TEXT,
+  p_contact TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, extensions
+AS $$
+DECLARE
+  v_code TEXT := UPPER(BTRIM(COALESCE(p_code, '')));
+  v_contact TEXT := LOWER(BTRIM(COALESCE(p_contact, '')));
+  v_digits TEXT := REGEXP_REPLACE(COALESCE(p_contact, ''), '[^0-9]', '', 'g');
+  v_now TIMESTAMPTZ := now();
+  v_bk_rows JSONB;
+  v_bk_first RECORD;
+  v_total NUMERIC := 0;
+  v_paid NUMERIC := 0;
+  v_rooms TEXT[] := ARRAY[]::TEXT[];
+  v_match BOOLEAN := false;
+  v_hold JSONB := NULL;
+  v_h_phone_digits TEXT;
+  v_h_email TEXT;
+  v_status TEXT;
+BEGIN
+  IF v_code = '' OR LENGTH(v_code) < 4 OR (v_contact = '' AND LENGTH(v_digits) < 4) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'VALIDATION_ERROR', 'error', 'Vui lòng nhập Mã đặt phòng và SĐT hoặc Email đã đăng ký.');
+  END IF;
+
+  -- A. Check confirmed bookings in pms_bookings first
+  SELECT
+    array_agg(b.room_id ORDER BY b.room_id) AS room_ids,
+    MIN(b.checkin) AS checkin,
+    MAX(b.checkout) AS checkout,
+    SUM(COALESCE((b.payload->>'totalAmount')::NUMERIC, 0)) AS total_amt,
+    SUM(COALESCE((b.payload->>'paidAmount')::NUMERIC, 0)) AS paid_amt,
+    (array_agg(b.payload ORDER BY b.room_id))[1] AS first_payload
+  INTO v_bk_first
+  FROM public.pms_bookings b
+  WHERE UPPER(COALESCE(b.payload->>'bookingCode', '')) = v_code
+    AND LOWER(COALESCE(b.payload->>'status', 'confirmed')) NOT IN ('cancelled', 'canceled');
+
+  IF v_bk_first.first_payload IS NOT NULL THEN
+    v_h_phone_digits := REGEXP_REPLACE(COALESCE(v_bk_first.first_payload->>'phone', ''), '[^0-9]', '', 'g');
+    v_h_email := LOWER(BTRIM(COALESCE(v_bk_first.first_payload->>'guestEmail', v_bk_first.first_payload->>'email', '')));
+    v_match := (
+      (v_h_email <> '' AND v_contact = v_h_email)
+      OR (LENGTH(v_digits) >= 4 AND LENGTH(v_h_phone_digits) >= 4 AND RIGHT(v_h_phone_digits, 4) = RIGHT(v_digits, 4))
+    );
+    IF v_match THEN
+      v_total := COALESCE(v_bk_first.total_amt, 0);
+      v_paid := COALESCE(v_bk_first.paid_amt, 0);
+      RETURN jsonb_build_object(
+        'ok', true,
+        'source', 'confirmed_booking',
+        'status', CASE WHEN v_paid >= v_total AND v_total > 0 THEN 'paid' WHEN v_paid > 0 THEN 'deposit_confirmed' ELSE 'confirmed' END,
+        'bookingCode', v_code,
+        'guestName', COALESCE(v_bk_first.first_payload->>'guestName', ''),
+        'phone', COALESCE(v_bk_first.first_payload->>'phone', ''),
+        'email', v_h_email,
+        'roomIds', to_jsonb(COALESCE(v_bk_first.room_ids, ARRAY[]::TEXT[])),
+        'checkin', v_bk_first.checkin,
+        'checkout', v_bk_first.checkout,
+        'totalAmount', v_total,
+        'paidAmount', v_paid,
+        'remainingAmount', GREATEST(0, v_total - v_paid),
+        'notes', COALESCE(v_bk_first.first_payload->>'notes', '')
+      );
+    END IF;
+  END IF;
+
+  -- B. Check deposit_holds_v1 (waiting 15m hold / promoted / expired)
+  SELECT elem INTO v_hold
+    FROM public.pms_meta m,
+         jsonb_array_elements(COALESCE(m.value->'holds', '[]'::jsonb)) AS elem
+   WHERE m.key = 'deposit_holds_v1'
+     AND UPPER(COALESCE(elem->>'bookingCode', '')) = v_code
+   LIMIT 1;
+
+  IF v_hold IS NOT NULL THEN
+    v_h_phone_digits := REGEXP_REPLACE(COALESCE(v_hold->>'phone', ''), '[^0-9]', '', 'g');
+    v_h_email := LOWER(BTRIM(COALESCE(v_hold->>'email', '')));
+    v_match := (
+      (v_h_email <> '' AND v_contact = v_h_email)
+      OR (LENGTH(v_digits) >= 4 AND LENGTH(v_h_phone_digits) >= 4 AND RIGHT(v_h_phone_digits, 4) = RIGHT(v_digits, 4))
+    );
+    IF v_match THEN
+      v_status := COALESCE(v_hold->>'status', 'waiting');
+      IF v_status = 'waiting'
+         AND COALESCE(v_hold->>'expiresAt', '') <> ''
+         AND (v_hold->>'expiresAt')::timestamptz <= v_now THEN
+        v_status := 'expired';
+      END IF;
+      v_total := COALESCE((v_hold->>'totalAmount')::NUMERIC, 0);
+      RETURN jsonb_build_object(
+        'ok', true,
+        'source', 'deposit_hold',
+        'status', CASE WHEN v_status = 'waiting' THEN 'waiting_15m' ELSE v_status END,
+        'bookingCode', v_code,
+        'guestName', REGEXP_REPLACE(COALESCE(v_hold->>'contactName', v_hold->>'groupName', ''), '^\[Web\]\s*', '', 'i'),
+        'phone', COALESCE(v_hold->>'phone', ''),
+        'email', v_h_email,
+        'roomIds', COALESCE(v_hold->'roomIds', '[]'::jsonb),
+        'checkin', COALESCE(v_hold->>'checkin', ''),
+        'checkout', COALESCE(v_hold->>'checkout', ''),
+        'totalAmount', v_total,
+        'paidAmount', 0,
+        'remainingAmount', v_total,
+        'depositAmount', ROUND(v_total * 0.5),
+        'expiresAt', COALESCE(v_hold->>'expiresAt', ''),
+        'paymentChoice', COALESCE(v_hold->>'paymentChoice', 'deposit_50'),
+        'notes', COALESCE(v_hold->>'note', '')
+      );
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'error', 'Không tìm thấy đơn đặt phòng khớp với Mã đặt phòng và SĐT/Email đã nhập.');
+END;
+$$;
+
+-- Restrict helper; expose ONLY the three safe public RPCs to anon/authenticated
 REVOKE ALL ON FUNCTION public._pms_category_room_ids(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.pms_public_check_availability(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pms_public_submit_booking_request(JSONB) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pms_public_lookup_booking(TEXT, TEXT) TO anon, authenticated;
