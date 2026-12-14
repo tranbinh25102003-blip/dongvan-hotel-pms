@@ -973,6 +973,36 @@
       return res;
     }
 
+    function getBookingCodeCounters() {
+      if (localStore && typeof localStore.getBookingCodeCounters === "function") {
+        return localStore.getBookingCodeCounters();
+      }
+      return {};
+    }
+
+    async function allocateBookingCode(checkinISO, checkoutISO) {
+      if (localStore && typeof localStore.allocateBookingCode === "function") {
+        return Core.runWithCrossTabLock(() => localStore.allocateBookingCode(checkinISO, checkoutISO));
+      }
+      const next = Core.computeNextDvmBookingCode(checkinISO, checkoutISO, stateCache.bookings || [], {});
+      return { ok: true, code: next.code, seq: next.seq, checkin: next.checkinKey };
+    }
+
+    async function recordBookingCodeUsed(checkinISO, code) {
+      if (localStore && typeof localStore.recordBookingCodeUsed === "function") {
+        return Core.runWithCrossTabLock(() => localStore.recordBookingCodeUsed(checkinISO, code));
+      }
+      return { ok: true };
+    }
+
+    async function upsertPushSubscription() {
+      return { ok: false, code: "LOCAL_MODE", error: "Push màn hình khóa hoạt động khi đăng nhập chế độ Cloud (Supabase)." };
+    }
+
+    async function removePushSubscription() {
+      return { ok: true };
+    }
+
     async function promoteDepositHold(holdId, opts = {}) {
       if (!can("bookings:write")) {
         return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền chốt cọc thành phòng." };
@@ -2713,6 +2743,11 @@
       saveRoomBlock,
       deleteRoomBlock,
       saveRoomBlocksList,
+      getBookingCodeCounters,
+      allocateBookingCode,
+      recordBookingCodeUsed,
+      upsertPushSubscription,
+      removePushSubscription,
       inspectImportPreview,
       exportUnifiedBackup,
       restoreFromImport,

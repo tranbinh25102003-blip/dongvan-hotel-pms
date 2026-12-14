@@ -28,7 +28,8 @@
   const ACCOUNTS_KEY = "ks_pms_accounts_v1";
   const DEPOSIT_HOLDS_KEY = "ks_pms_deposit_holds_v1";
   const ROOM_BLOCKS_KEY = "ks_pms_room_blocks_v1";
-  const APP_VERSION = "2.9.0";
+  const BOOKING_CODE_COUNTERS_KEY = "ks_pms_booking_code_counters_v1";
+  const APP_VERSION = "2.9.1";
   const MAX_AUDIT_ENTRIES = 300;
   const MAX_AUTOBACKUPS = 30;
   const MAX_AMOUNT_VND = 10000000000; // 10 billion VND safety cap
@@ -230,6 +231,77 @@
       depositDueDate,
       reason: depositDueDate ? `Chờ đặt cọc • Hạn ${formatDateVN(depositDueDate)}` : meta.desc
     };
+  }
+
+  // v2.9.1: Deterministic Fixed Booking Code Generator (per Check-in date, monotonic forever)
+  // Format: DVM-<DD_ci><DD_co><MM_co><YYYY_co>-<seq>
+  // Example: 14/12/2026 -> 15/12/2026, seq 1 => DVM-1415122026-1; seq 2 => DVM-1415122026-2
+  // Cross-month: 31/12/2026 -> 02/01/2027, seq 1 => DVM-3102012027-1
+  function formatDvmBookingCode(checkinISO, checkoutISO, seq) {
+    const ci = isValidISODate(checkinISO) ? checkinISO : getVietnamTodayISO();
+    const co = isValidISODate(checkoutISO) && checkoutISO > ci ? checkoutISO : addDaysISO(ci, 1);
+    const n = Math.max(1, parseInt(seq, 10) || 1);
+    const ddCi = ci.slice(8, 10);
+    const ddCo = co.slice(8, 10);
+    const mmCo = co.slice(5, 7);
+    const yyyyCo = co.slice(0, 4);
+    return `DVM-${ddCi}${ddCo}${mmCo}${yyyyCo}-${n}`;
+  }
+
+  function parseDvmBookingCodeSeq(code) {
+    const m = String(code || "").trim().match(/^DVM-\d{8,12}-(\d+)$/i);
+    if (!m) return 0;
+    const n = parseInt(m[1], 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function sanitizeBookingCodeCounters(raw) {
+    const src = raw && typeof raw === "object"
+      ? (raw.counters && typeof raw.counters === "object" ? raw.counters : raw)
+      : {};
+    const out = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!isValidISODate(k)) continue;
+      const n = parseInt(v, 10);
+      if (Number.isFinite(n) && n > 0 && n < 1000000) {
+        out[k] = n;
+      }
+    }
+    return out;
+  }
+
+  function computeNextDvmBookingCode(checkinISO, checkoutISO, bookings = [], countersMap = {}) {
+    const ci = isValidISODate(checkinISO) ? checkinISO : getVietnamTodayISO();
+    const co = isValidISODate(checkoutISO) && checkoutISO > ci ? checkoutISO : addDaysISO(ci, 1);
+    const cleanCounters = sanitizeBookingCodeCounters(countersMap);
+    let maxSeq = cleanCounters[ci] || 0;
+
+    if (Array.isArray(bookings)) {
+      for (let i = 0; i < bookings.length; i++) {
+        const b = bookings[i];
+        if (!b || b.checkin !== ci) continue;
+        // Include BOTH active and cancelled bookings so cancelled #1 is never reused!
+        const s = parseDvmBookingCodeSeq(b.bookingCode);
+        if (s > maxSeq) maxSeq = s;
+      }
+    }
+
+    const nextSeq = maxSeq + 1;
+    return {
+      code: formatDvmBookingCode(ci, co, nextSeq),
+      seq: nextSeq,
+      checkinKey: ci
+    };
+  }
+
+  function commitDvmBookingCodeCounter(countersMap, checkinISO, seqOrCode) {
+    const clean = sanitizeBookingCodeCounters(countersMap);
+    if (!isValidISODate(checkinISO)) return clean;
+    const seq = typeof seqOrCode === "number" ? Math.floor(seqOrCode) : parseDvmBookingCodeSeq(seqOrCode);
+    if (seq > 0) {
+      clean[checkinISO] = Math.max(clean[checkinISO] || 0, seq);
+    }
+    return clean;
   }
 
   const DORM_SLOTS = Object.freeze([
@@ -5259,6 +5331,47 @@
       return { ok: true, deletedId: blockId, roomBlocks: saved.roomBlocks };
     }
 
+    function getBookingCodeCounters() {
+      try {
+        const raw = storageAdapter.getItem(BOOKING_CODE_COUNTERS_KEY);
+        if (!raw) return {};
+        return sanitizeBookingCodeCounters(JSON.parse(raw));
+      } catch {
+        return {};
+      }
+    }
+
+    function saveBookingCodeCounters(countersMap) {
+      const current = getBookingCodeCounters();
+      const incoming = sanitizeBookingCodeCounters(countersMap);
+      const merged = { ...current };
+      for (const [k, v] of Object.entries(incoming)) {
+        merged[k] = Math.max(merged[k] || 0, v);
+      }
+      try {
+        storageAdapter.setItem(BOOKING_CODE_COUNTERS_KEY, JSON.stringify({ counters: merged, updatedAt: new Date().toISOString() }));
+        return { ok: true, counters: merged };
+      } catch (err) {
+        return { ok: false, error: `Không thể lưu bộ đếm mã đặt phòng: ${err && err.message ? err.message : "lỗi bộ nhớ"}` };
+      }
+    }
+
+    function allocateBookingCode(checkinISO, checkoutISO) {
+      const counters = getBookingCodeCounters();
+      const bookings = getBookings();
+      const next = computeNextDvmBookingCode(checkinISO, checkoutISO, bookings, counters);
+      const updated = commitDvmBookingCodeCounter(counters, next.checkinKey, next.seq);
+      const saved = saveBookingCodeCounters(updated);
+      return { ok: saved.ok, code: next.code, seq: next.seq, checkin: next.checkinKey, counters: saved.counters || updated };
+    }
+
+    function recordBookingCodeUsed(checkinISO, code) {
+      const seq = parseDvmBookingCodeSeq(code);
+      if (seq <= 0 || !isValidISODate(checkinISO)) return { ok: true, counters: getBookingCodeCounters() };
+      const updated = commitDvmBookingCodeCounter(getBookingCodeCounters(), checkinISO, seq);
+      return saveBookingCodeCounters(updated);
+    }
+
     function deleteDepositHold(holdId, opts = {}) {
       const current = getDepositHolds();
       const target = current.find((h) => h.id === holdId);
@@ -5387,6 +5500,10 @@
       saveRoomBlocksList,
       saveRoomBlock,
       deleteRoomBlock,
+      getBookingCodeCounters,
+      saveBookingCodeCounters,
+      allocateBookingCode,
+      recordBookingCodeUsed,
       checkoutBooking,
       saveBooking,
       deleteBooking,
@@ -8240,6 +8357,12 @@
     renderBookingConfirmationExcelHtml,
     APP_VERSION,
     ROOM_BLOCKS_KEY,
+    BOOKING_CODE_COUNTERS_KEY,
+    formatDvmBookingCode,
+    parseDvmBookingCodeSeq,
+    sanitizeBookingCodeCounters,
+    computeNextDvmBookingCode,
+    commitDvmBookingCodeCounter,
     sanitizeRoomBlock,
     sanitizeRoomBlocksList,
     getRoomBlocksByCell,

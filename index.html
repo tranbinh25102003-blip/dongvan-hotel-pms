@@ -165,7 +165,7 @@
 
       <div class="sidebar-foot">
         <button type="button" data-install-pms>Cài ứng dụng</button>
-        <span id="sidebar-version-label" class="sidebar-version">Dongvan PMS v2.9.0</span>
+        <span id="sidebar-version-label" class="sidebar-version">Dongvan PMS v2.9.1</span>
       </div>
     </aside>
 
@@ -466,8 +466,11 @@
             <input id="field-tour-name" class="input" type="text" placeholder="VD: Vietravel, Saigontourist, Đoàn công ty..." />
           </div>
           <div class="field full" id="wrap-booking-code">
-            <label for="field-booking-code">Mã đặt phòng</label>
-            <input id="field-booking-code" class="input" type="text" placeholder="VD: 4829103847" />
+            <label for="field-booking-code">Mã đặt phòng (tự cấp chuẩn DVM-DDciDDcoMMYYYY-STT nếu để trống)</label>
+            <div class="dvm-code-row">
+              <input id="field-booking-code" class="input" type="text" placeholder="VD: DVM-1415122026-1 (để trống tự cấp)" />
+              <button type="button" id="btn-pc-gen-dvm-code" class="btn btn-sm btn-dvm-gen" title="Sinh mã đồng bộ DVM-DDciDDcoMMYYYY-STT theo ngày check-in">⚡ Mã DVM</button>
+            </div>
           </div>
         </div>
 
@@ -2213,10 +2216,10 @@
               <input id="bch-source-custom" class="input" type="text" placeholder="VD: Traveloka, Expedia, Facebook..." />
             </div>
             <div class="field">
-              <label for="bch-booking-code">Mã xác nhận / Mã đặt phòng</label>
+              <label for="bch-booking-code">Mã đặt phòng đồng bộ (DVM-DDciDDcoMMYYYY-STT)</label>
               <div style="display:flex; gap:6px;">
-                <input id="bch-booking-code" class="input" type="text" placeholder="Tự động sinh mã..." style="flex:1;" />
-                <button type="button" id="btn-bch-regen-code" class="btn btn-sm" title="Tạo mã mới">↻</button>
+                <input id="bch-booking-code" class="input" type="text" placeholder="VD: DVM-1415122026-1" style="flex:1;" />
+                <button type="button" id="btn-bch-regen-code" class="btn btn-sm btn-dvm-gen" title="Đồng bộ lại mã DVM tiếp theo theo ngày nhận phòng">⚡ Mã DVM</button>
               </div>
             </div>
             <div class="field">
@@ -2384,8 +2387,43 @@
         </div>
         <div class="modal-footer-right" style="flex-wrap:wrap;">
           <button type="button" id="btn-close-bch-2" class="btn">Đóng</button>
-          <button type="button" id="btn-bch-export-pdf" class="btn btn-pdf-export">📄 Xuất PDF gửi khách</button>
+          <button type="button" id="btn-bch-export-pdf" class="btn btn-pdf-export">👁 Xem duyệt &amp; Xuất PDF</button>
           <button type="button" id="btn-bch-save-sync" class="btn btn-primary">🟡 Lưu chờ đặt cọc &amp; Cập nhật lịch</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mandatory In-App PDF Approval Preview Modal (v2.9.1) -->
+  <div id="pdf-approval-modal" class="modal-backdrop pdf-approval-backdrop" role="dialog" aria-modal="true" aria-labelledby="pdf-approval-title">
+    <div class="modal-card pdf-approval-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="pdf-approval-title" class="modal-title">👁 Xem duyệt mẫu Xác nhận đặt phòng trước khi xuất PDF</h2>
+          <div class="modal-subtitle">Kiểm tra chính xác thông tin khách, mã đặt phòng, ngày lưu trú, hạng phòng &amp; số tiền trước khi gửi cho khách</div>
+        </div>
+        <button id="btn-close-pdf-approval" class="btn btn-icon" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="pdf-approval-summary-bar">
+        <div id="pdf-approval-checklist" class="pdf-approval-checklist">
+          <span class="pdf-approval-pill is-code" id="pdf-approval-code-pill">Mã: ---</span>
+          <span class="pdf-approval-pill" id="pdf-approval-guest-pill">Khách: ---</span>
+          <span class="pdf-approval-pill" id="pdf-approval-total-pill">Tổng: 0 đ</span>
+        </div>
+        <button type="button" id="btn-pdf-approval-zoom" class="btn btn-sm">🔍 Phóng to xem chi tiết</button>
+      </div>
+
+      <div id="pdf-approval-stage" class="pdf-approval-stage">
+        <div id="pdf-approval-loading" class="pdf-approval-loading">⏳ Đang dựng bản xem trước PDF độ phân giải cao (200 DPI)...</div>
+        <img id="pdf-approval-img" class="pdf-approval-img" alt="Bản xem duyệt Xác nhận đặt phòng A4" style="display:none;" />
+      </div>
+
+      <div class="modal-footer pdf-approval-footer">
+        <button type="button" id="btn-pdf-approval-back" class="btn">← Quay lại chỉnh sửa</button>
+        <div class="modal-footer-right" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-pdf-approval-excel" class="btn btn-success">📊 Xuất Excel (.xls)</button>
+          <button type="button" id="btn-pdf-approval-confirm-export" class="btn btn-primary btn-pdf-export">✅ Duyệt &amp; Xuất file PDF gửi khách</button>
         </div>
       </div>
     </div>
@@ -2394,7 +2432,7 @@
   <!-- Current App Version Badge in Corner (PC & Mobile) -->
   <button type="button" id="pms-app-version-corner" class="pms-version-corner" title="Phiên bản hiện tại Dongvan Hotel PMS — bấm để kiểm tra cập nhật mới nhất">
     <span class="pms-ver-dot"></span>
-    <span id="pms-app-version-text">v2.9.0</span>
+    <span id="pms-app-version-text">v2.9.1</span>
   </button>
 
   <script src="install-app.js"></script>

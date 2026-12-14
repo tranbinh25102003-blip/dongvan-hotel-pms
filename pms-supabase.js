@@ -787,6 +787,9 @@
       if (delta.action === "WEBSITE_HOLD_NEW" && root.PMSNotifications && typeof root.PMSNotifications.notifyInstantWebsiteHold === "function") {
         try { root.PMSNotifications.notifyInstantWebsiteHold(delta); } catch {}
       }
+      if (delta.action === "STAFF_BOOKING_ALERT" && root.PMSNotifications && typeof root.PMSNotifications.notifyInstantStaffBooking === "function") {
+        try { root.PMSNotifications.notifyInstantStaffBooking(delta); } catch {}
+      }
       // The RPC applies the recipient's current role and returns its authoritative view.
       pullLatestFromCloud({
         type: "remote_change",
@@ -2058,6 +2061,105 @@
       return { ok: true, roomBlocks: stateCache.roomBlocks };
     }
 
+    let cachedBookingCodeCounters = {};
+    function loadLocalCountersBackup() {
+      try {
+        const raw = typeof localStorage !== "undefined" ? localStorage.getItem(Core.BOOKING_CODE_COUNTERS_KEY) : null;
+        return raw ? Core.sanitizeBookingCodeCounters(JSON.parse(raw)) : {};
+      } catch {
+        return {};
+      }
+    }
+    function persistLocalCountersBackup(map) {
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(Core.BOOKING_CODE_COUNTERS_KEY, JSON.stringify({ counters: map, updatedAt: new Date().toISOString() }));
+        }
+      } catch { /* ignore */ }
+    }
+    function getBookingCodeCounters() {
+      const localMap = loadLocalCountersBackup();
+      const merged = { ...localMap };
+      for (const [k, v] of Object.entries(cachedBookingCodeCounters || {})) {
+        merged[k] = Math.max(merged[k] || 0, v);
+      }
+      return merged;
+    }
+
+    async function allocateBookingCode(checkinISO, checkoutISO) {
+      // 1. Try atomic Supabase RPC first (zero collision across devices)
+      try {
+        const rpcRes = await callRpc("pms_allocate_booking_code", {
+          p_checkin: checkinISO,
+          p_checkout: checkoutISO
+        });
+        if (rpcRes && rpcRes.ok && rpcRes.code) {
+          if (rpcRes.counters) {
+            cachedBookingCodeCounters = Core.sanitizeBookingCodeCounters(rpcRes.counters);
+          } else {
+            cachedBookingCodeCounters = Core.commitDvmBookingCodeCounter(getBookingCodeCounters(), checkinISO, rpcRes.seq);
+          }
+          persistLocalCountersBackup(cachedBookingCodeCounters);
+          return { ok: true, code: rpcRes.code, seq: rpcRes.seq, checkin: checkinISO, counters: cachedBookingCodeCounters };
+        }
+      } catch { /* fallback below if migration not run yet */ }
+
+      // 2. Fallback: compute locally from all bookings + persisted counters and sync via pms_meta
+      const current = getBookingCodeCounters();
+      const next = Core.computeNextDvmBookingCode(checkinISO, checkoutISO, stateCache.bookings || [], current);
+      const updated = Core.commitDvmBookingCodeCounter(current, next.checkinKey, next.seq);
+      cachedBookingCodeCounters = updated;
+      persistLocalCountersBackup(updated);
+      try {
+        await upsertPmsMetaKey("booking_code_counters_v1", { counters: updated, updatedAt: new Date().toISOString() }, "COUNTERS_UPDATE");
+      } catch { /* non-blocking */ }
+      return { ok: true, code: next.code, seq: next.seq, checkin: next.checkinKey, counters: updated };
+    }
+
+    async function recordBookingCodeUsed(checkinISO, code) {
+      const seq = Core.parseDvmBookingCodeSeq(code);
+      if (seq <= 0 || !Core.isValidISODate(checkinISO)) return { ok: true, counters: getBookingCodeCounters() };
+      const updated = Core.commitDvmBookingCodeCounter(getBookingCodeCounters(), checkinISO, seq);
+      cachedBookingCodeCounters = updated;
+      persistLocalCountersBackup(updated);
+      try {
+        await upsertPmsMetaKey("booking_code_counters_v1", { counters: updated, updatedAt: new Date().toISOString() }, "COUNTERS_UPDATE");
+      } catch { /* non-blocking */ }
+      return { ok: true, counters: updated };
+    }
+
+    async function upsertPushSubscription(subInfo) {
+      if (!subInfo || !subInfo.endpoint || !subInfo.p256dh || !subInfo.auth) {
+        return { ok: false, error: "Thiếu thông tin đăng ký Push." };
+      }
+      return callRpc("pms_upsert_push_subscription", {
+        p_endpoint: subInfo.endpoint,
+        p_p256dh: subInfo.p256dh,
+        p_auth: subInfo.auth,
+        p_device_label: subInfo.deviceLabel || "",
+        p_user_agent: subInfo.userAgent || (typeof navigator !== "undefined" ? navigator.userAgent : "")
+      });
+    }
+
+    async function removePushSubscription(endpoint) {
+      if (!endpoint) return { ok: true };
+      return callRpc("pms_remove_push_subscription", { p_endpoint: endpoint });
+    }
+
+    function broadcastStaffBookingEvent(payload) {
+      try {
+        broadcastDeltaToPeers({
+          senderId: clientId,
+          storeVersion,
+          action: "STAFF_BOOKING_ALERT",
+          actor: (session && session.staffName) || "",
+          actorUsername: (session && session.username) || "",
+          ts: new Date().toISOString(),
+          ...(payload || {})
+        });
+      } catch { /* non-blocking */ }
+    }
+
     async function promoteDepositHold(holdId) {
       if (!can("bookings:write")) {
         return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền chốt cọc thành phòng." };
@@ -3101,6 +3203,12 @@
       saveRoomBlock,
       deleteRoomBlock,
       saveRoomBlocksList,
+      getBookingCodeCounters,
+      allocateBookingCode,
+      recordBookingCodeUsed,
+      upsertPushSubscription,
+      removePushSubscription,
+      broadcastStaffBookingEvent,
       inspectImportPreview,
       exportUnifiedBackup,
       restoreFromImport,

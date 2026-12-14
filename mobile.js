@@ -577,8 +577,11 @@
               <input id="m-f-tour-name" class="m-input" type="text" placeholder="VD: Vietravel, Saigontourist, Đoàn công ty..." />
             </div>
             <div class="m-field">
-              <label for="m-f-booking-code">Mã đặt phòng</label>
-              <input id="m-f-booking-code" class="m-input" type="text" placeholder="VD: 4829103847" />
+              <label for="m-f-booking-code">Mã đặt phòng (tự cấp DVM nếu để trống)</label>
+              <div class="dvm-code-row">
+                <input id="m-f-booking-code" class="m-input" type="text" placeholder="VD: DVM-1415122026-1" />
+                <button type="button" id="m-btn-gen-dvm-code" class="btn btn-sm btn-dvm-gen" title="Sinh mã đồng bộ DVM">⚡ Mã DVM</button>
+              </div>
             </div>
             <div class="m-field">
               <label for="m-f-guest-name">Tên khách hàng *</label>
@@ -2721,16 +2724,27 @@
         initialPaymentNote = ($("m-f-init-note") && $("m-f-init-note").value.trim()) || "";
       }
 
+      const mCheckinVal = $("m-f-checkin").value;
+      const mCheckoutVal = $("m-f-checkout").value;
+      let mBookingCodeVal = $("m-f-booking-code").value.trim();
+      if (!existingId && !mBookingCodeVal && typeof client.allocateBookingCode === "function") {
+        const alloc = await client.allocateBookingCode(mCheckinVal, mCheckoutVal);
+        if (alloc && alloc.code) {
+          mBookingCodeVal = alloc.code;
+          $("m-f-booking-code").value = mBookingCodeVal;
+        }
+      }
+
       const payload = {
         id: existingId,
         roomId: $("m-f-room").value,
         bookingDate: $("m-f-booking-date").value || getTodayISO(),
-        checkin: $("m-f-checkin").value,
-        checkout: $("m-f-checkout").value,
+        checkin: mCheckinVal,
+        checkout: mCheckoutVal,
         channelKey: chKey,
         sourceName,
         tourName,
-        bookingCode: $("m-f-booking-code").value.trim(),
+        bookingCode: mBookingCodeVal,
         guestName: $("m-f-guest-name").value.trim(),
         phone: $("m-f-phone").value.trim(),
         guestCount: $("m-f-guests").value,
@@ -2763,6 +2777,10 @@
         return;
       }
 
+      if (res.booking && res.booking.bookingCode && typeof client.recordBookingCodeUsed === "function") {
+        client.recordBookingCodeUsed(res.booking.checkin, res.booking.bookingCode);
+      }
+
       // Propagate edited shared group info to ALL sibling rooms sharing this bookingCode
       let syncedSiblings = 0;
       let failedSiblings = 0;
@@ -2790,12 +2808,31 @@
       if ($("m-sheet-room").classList.contains("open")) renderRoomDetailSheet();
       restoreScrollPosition();
       const r = getRoomById(res.booking.roomId);
+
+      // Fire real Lock-Screen Web Push + Instant Broadcast to Manager/Admin phones on NEW bookings
+      if (!res.isUpdate && res.booking && window.PMSNotifications && typeof window.PMSNotifications.notifyManagersNewBooking === "function") {
+        window.PMSNotifications.notifyManagersNewBooking({
+          actorName: res.booking.confirmedBy || "",
+          guestName: res.booking.guestName,
+          roomId: res.booking.roomId,
+          roomSummary: `P.${r ? r.name : res.booking.roomId}`,
+          bookingCode: res.booking.bookingCode || "",
+          channelKey: res.booking.channelKey || chKey,
+          channelLabel: res.booking.sourceName || sourceName,
+          sourceName: res.booking.sourceName || sourceName,
+          checkin: res.booking.checkin,
+          checkout: res.booking.checkout,
+          totalAmount: res.booking.totalAmount,
+          refId: res.booking.id
+        });
+      }
+
       if (syncedSiblings > 0 && failedSiblings > 0) {
         showMobileToast(`Đã lưu P.${r ? r.name : res.booking.roomId} & đồng bộ ${syncedSiblings} phòng (${failedSiblings} phòng cần kiểm tra lại)`);
       } else if (syncedSiblings > 0) {
         showMobileToast(`Đã lưu P.${r ? r.name : res.booking.roomId} & đồng bộ ${syncedSiblings} phòng cùng đoàn`);
       } else {
-        showMobileToast(res.isUpdate ? `Đã lưu cập nhật P.${r ? r.name : res.booking.roomId}` : `Đã đặt P.${r ? r.name : res.booking.roomId} cho ${res.booking.guestName}`);
+        showMobileToast(res.isUpdate ? `Đã lưu cập nhật P.${r ? r.name : res.booking.roomId}` : `Đã đặt P.${r ? r.name : res.booking.roomId} • Mã ${res.booking.bookingCode || "---"}`);
       }
     } finally {
       mState.isSubmitting = false;
@@ -3551,6 +3588,17 @@
     });
     $("m-f-checkout").addEventListener("change", () => { updateMobileNights(); saveMobileDraft(); });
     $("m-f-booking-code").addEventListener("input", renderMobileModalGroupSummary);
+    if ($("m-btn-gen-dvm-code")) {
+      $("m-btn-gen-dvm-code").addEventListener("click", () => {
+        const ci = $("m-f-checkin").value || getTodayISO();
+        const co = $("m-f-checkout").value || addDaysISO(ci, 1);
+        const counters = typeof client.getBookingCodeCounters === "function" ? client.getBookingCodeCounters() : {};
+        const next = Core.computeNextDvmBookingCode(ci, co, getBookings(), counters);
+        $("m-f-booking-code").value = next.code;
+        renderMobileModalGroupSummary();
+        saveMobileDraft();
+      });
+    }
     $("m-f-channels").addEventListener("click", (e) => {
       const chip = e.target.closest("[data-m-ch]");
       if (!chip) return;

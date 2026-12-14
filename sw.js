@@ -6,7 +6,7 @@
      so existing home-screen icons ALWAYS load the newest deployed version.
    ========================================================================== */
 
-const CACHE_NAME = "dongvan-hotel-shell-v35";
+const CACHE_NAME = "dongvan-hotel-shell-v36";
 const isHotelCache = key => /^dongvan-hotel-shell-v[0-9]+$/.test(key);
 const PRECACHE_URLS = [
   "./",
@@ -77,26 +77,55 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// Native Phone / Desktop PWA Push & Notification Click Handling
+// Native Phone / Desktop Lock-Screen Web Push & Notification Click Handling (APNs iOS + FCM Android)
 self.addEventListener("push", (event) => {
-  let data = { title: "Dongvan Hotel PMS", body: "Có thông báo đặt phòng mới." };
+  let data = {
+    title: "🔔 Dongvan Hotel PMS",
+    body: "Vừa có thao tác đặt phòng mới trong hệ thống.",
+    tag: `dvh-push-${Date.now()}`,
+    data: { url: "./", refType: "booking", refId: "" }
+  };
   try {
-    if (event.data) data = { ...data, ...event.data.json() };
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        data = { ...data, ...parsed, data: { ...data.data, ...(parsed.data || {}) } };
+      }
+    }
   } catch {
-    if (event.data) data.body = event.data.text();
+    try {
+      if (event.data) data.body = event.data.text();
+    } catch { /* fallback default */ }
   }
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
+
+  event.waitUntil((async () => {
+    try {
+      if (self.navigator && typeof self.navigator.setAppBadge === "function") {
+        const badgeNum = Number(data.badgeCount) || 1;
+        await self.navigator.setAppBadge(badgeNum).catch(() => {});
+      }
+    } catch { /* ignore */ }
+
+    await self.registration.showNotification(data.title, {
       body: data.body,
       icon: "./icon-192.png",
       badge: "./icon-192.png",
-      tag: data.tag || "dvh-push",
+      tag: data.tag || `dvh-push-${Date.now()}`,
       renotify: true,
       requireInteraction: true,
+      silent: false,
       vibrate: [240, 100, 240, 100, 360],
+      timestamp: Date.now(),
       data: data.data || { url: "./" }
-    })
-  );
+    });
+
+    try {
+      const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const cl of clientsList) {
+        cl.postMessage({ type: "PUSH_RECEIVED", payload: data });
+      }
+    } catch { /* ignore */ }
+  })());
 });
 
 self.addEventListener("notificationclick", (event) => {

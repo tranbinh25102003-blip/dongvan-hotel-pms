@@ -39,7 +39,9 @@
     buildBookingConfirmationData,
     renderBookingConfirmationHtml,
     renderBookingConfirmationExcelHtml,
-    getActiveBlockedRoomIdsForRange
+    getActiveBlockedRoomIdsForRange,
+    computeNextDvmBookingCode,
+    parseDvmBookingCodeSeq
   } = Core;
 
   const ROOM_CATEGORIES = [
@@ -65,7 +67,10 @@
     rows: [],
     isSubmitting: false,
     editingGroupCode: "",
-    showPreview: false
+    showPreview: false,
+    codeManuallyEdited: false,
+    pendingApprovalDraft: null,
+    approvalZoomed: false
   };
 
   function getClient() {
@@ -94,21 +99,22 @@
     }
   }
 
-  function generateAutoBookingCode(channelKey) {
-    const today = getVietnamTodayISO().replace(/-/g, "").slice(2); // YYMMDD
-    const prefixMap = {
-      website: "WEB",
-      booking: "BKG",
-      agoda: "AGD",
-      airbnb: "ABB",
-      walkin: "KL",
-      tour: "GML",
-      zalo: "ZL",
-      other: "DVH"
-    };
-    const pfx = prefixMap[channelKey] || "DVH";
-    const rnd = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4).padEnd(4, "X");
-    return `${pfx}-${today}-${rnd}`;
+  function previewNextDvmCode(checkin, checkout) {
+    const client = getClient();
+    const bookings = client && typeof client.getBookings === "function" ? (client.getBookings() || []) : [];
+    const counters = client && typeof client.getBookingCodeCounters === "function" ? (client.getBookingCodeCounters() || {}) : {};
+    const ci = checkin || ($("bch-checkin") && $("bch-checkin").value) || getVietnamTodayISO();
+    const co = checkout || ($("bch-checkout") && $("bch-checkout").value) || addDaysISO(ci, 1);
+    return computeNextDvmBookingCode(ci, co, bookings, counters).code;
+  }
+
+  function syncPreviewDvmCodeIfAuto() {
+    const input = $("bch-booking-code");
+    if (!input) return;
+    if (uiState.codeManuallyEdited) return;
+    const ci = ($("bch-checkin") && $("bch-checkin").value) || getVietnamTodayISO();
+    const co = ($("bch-checkout") && $("bch-checkout").value) || addDaysISO(ci, 1);
+    input.value = previewNextDvmCode(ci, co);
   }
 
   function getAvailableRoomsForCategory(catKey, checkin, checkout, excludeIds = new Set()) {
@@ -150,19 +156,22 @@
   function resetCreateForm(prefill = null) {
     const today = getVietnamTodayISO();
     const tomorrow = addDaysISO(today, 1);
+    const ci = (prefill && prefill.checkin) || today;
+    const co = (prefill && prefill.checkout) || (ci >= tomorrow ? addDaysISO(ci, 1) : tomorrow);
     uiState.editingGroupCode = "";
     uiState.channelKey = (prefill && prefill.channelKey) || "website";
     uiState.payMode = (prefill && prefill.payMode) || "waiting_deposit";
     uiState.showPreview = false;
+    uiState.codeManuallyEdited = Boolean(prefill && prefill.bookingCode);
     uiState.rows = [makeDefaultRow("Double|View thung lũng")];
 
-    if ($("bch-checkin")) $("bch-checkin").value = (prefill && prefill.checkin) || today;
-    if ($("bch-checkout")) $("bch-checkout").value = (prefill && prefill.checkout) || tomorrow;
+    if ($("bch-checkin")) $("bch-checkin").value = ci;
+    if ($("bch-checkout")) $("bch-checkout").value = co;
     if ($("bch-guest-name")) $("bch-guest-name").value = (prefill && prefill.guestName) || "";
     if ($("bch-phone")) $("bch-phone").value = (prefill && prefill.phone) || "";
     if ($("bch-tour-name")) $("bch-tour-name").value = (prefill && prefill.tourName) || "";
     if ($("bch-source-custom")) $("bch-source-custom").value = (prefill && prefill.sourceCustom) || "";
-    if ($("bch-booking-code")) $("bch-booking-code").value = (prefill && prefill.bookingCode) || generateAutoBookingCode(uiState.channelKey);
+    if ($("bch-booking-code")) $("bch-booking-code").value = (prefill && prefill.bookingCode) || previewNextDvmCode(ci, co);
     if ($("bch-confirmed-by")) $("bch-confirmed-by").value = (prefill && prefill.confirmedBy) || "";
     if ($("bch-discount")) $("bch-discount").value = "0";
     if ($("bch-vat")) $("bch-vat").value = "included";
@@ -453,8 +462,8 @@
       channelKey: uiState.channelKey,
       channelLabel: chObj.label,
       sourceName,
-      bookingCode: bookingCode || generateAutoBookingCode(uiState.channelKey),
-      transferNote: bookingCode || guestName || "DAT PHONG",
+      bookingCode: bookingCode || previewNextDvmCode(checkin, checkout),
+      transferNote: bookingCode || previewNextDvmCode(checkin, checkout) || guestName || "DAT PHONG",
       senderName,
       confirmedBy,
       depositDueDate,
@@ -570,66 +579,81 @@
       return;
     }
 
-    // Distribute Grand Total (after discount & VAT) and Paid Amount accurately across rooms so sum matches 100%
-    const rawSum = roomItems.reduce((s, it) => s + it.rawAmt, 0);
-    let totalAllocLeft = draft.grandTotal;
-    let paidAllocLeft = draft.depositAmount;
-
-    const payloads = roomItems.map((it, idx) => {
-      const isLast = idx === roomItems.length - 1;
-      const roomTotal = isLast
-        ? Math.max(0, totalAllocLeft)
-        : (rawSum > 0 ? Math.round((draft.grandTotal * it.rawAmt) / rawSum) : Math.round(draft.grandTotal / roomItems.length));
-      totalAllocLeft -= roomTotal;
-
-      let roomPaid = 0;
-      if (uiState.payMode === "paid_full") {
-        roomPaid = roomTotal;
-      } else if (uiState.payMode === "deposited") {
-        roomPaid = Math.min(roomTotal, Math.max(0, paidAllocLeft));
-        paidAllocLeft -= roomPaid;
-      } else {
-        roomPaid = 0;
-      }
-
-      const preVat = draft.vatPercent === 8 ? Math.round(roomTotal / 1.08) : roomTotal;
-      const vatAmt = draft.vatPercent === 8 ? Math.max(0, roomTotal - preVat) : 0;
-
-      return {
-        roomId: it.roomId,
-        bookingDate: draft.issueDateISO,
-        checkin: draft.checkin,
-        checkout: draft.checkout,
-        depositDueDate: draft.depositDueDate,
-        channelKey: draft.channelKey,
-        sourceName: draft.sourceName,
-        tourName: draft.tourName,
-        bookingCode: draft.bookingCode,
-        guestName: draft.guestName,
-        phone: draft.phone,
-        guestCount: it.guestCount,
-        totalAmount: roomTotal,
-        includeVat: draft.vatPercent === 8,
-        vatRate: draft.vatPercent === 8 ? 0.08 : 0,
-        preVatAmount: preVat,
-        vatAmount: vatAmt,
-        paidAmount: roomPaid,
-        paymentStatus: uiState.payMode === "paid_full" ? "paid" : (roomPaid > 0 ? "deposit" : "unpaid"),
-        cancelDispute: draft.cancelDispute,
-        cancelDisputeNote: draft.cancelDisputeNote,
-        extraBed: it.extraBed,
-        mergeBed: false,
-        confirmedBy: draft.confirmedBy,
-        notes: draft.notes
-      };
-    });
-
     uiState.isSubmitting = true;
     const saveBtn = $("btn-bch-save-sync");
     if (saveBtn) saveBtn.disabled = true;
 
     try {
+      // Atomically allocate or lock monotonic DVM booking code BEFORE saving
+      const rawInputCode = (($("bch-booking-code") && $("bch-booking-code").value) || "").trim();
+      let finalBookingCode = rawInputCode || draft.bookingCode;
+      if ((!uiState.codeManuallyEdited || !rawInputCode) && typeof client.allocateBookingCode === "function") {
+        const alloc = await client.allocateBookingCode(draft.checkin, draft.checkout);
+        if (alloc && alloc.code) {
+          finalBookingCode = alloc.code;
+        }
+      } else if (finalBookingCode && parseDvmBookingCodeSeq(finalBookingCode) > 0 && typeof client.recordBookingCodeUsed === "function") {
+        await client.recordBookingCodeUsed(draft.checkin, finalBookingCode);
+      }
+      draft.bookingCode = finalBookingCode;
+      draft.transferNote = finalBookingCode || draft.guestName || "DAT PHONG";
+
+      // Distribute Grand Total (after discount & VAT) and Paid Amount accurately across rooms so sum matches 100%
+      const rawSum = roomItems.reduce((s, it) => s + it.rawAmt, 0);
+      let totalAllocLeft = draft.grandTotal;
+      let paidAllocLeft = draft.depositAmount;
+
+      const payloads = roomItems.map((it, idx) => {
+        const isLast = idx === roomItems.length - 1;
+        const roomTotal = isLast
+          ? Math.max(0, totalAllocLeft)
+          : (rawSum > 0 ? Math.round((draft.grandTotal * it.rawAmt) / rawSum) : Math.round(draft.grandTotal / roomItems.length));
+        totalAllocLeft -= roomTotal;
+
+        let roomPaid = 0;
+        if (uiState.payMode === "paid_full") {
+          roomPaid = roomTotal;
+        } else if (uiState.payMode === "deposited") {
+          roomPaid = Math.min(roomTotal, Math.max(0, paidAllocLeft));
+          paidAllocLeft -= roomPaid;
+        } else {
+          roomPaid = 0;
+        }
+
+        const preVat = draft.vatPercent === 8 ? Math.round(roomTotal / 1.08) : roomTotal;
+        const vatAmt = draft.vatPercent === 8 ? Math.max(0, roomTotal - preVat) : 0;
+
+        return {
+          roomId: it.roomId,
+          bookingDate: draft.issueDateISO,
+          checkin: draft.checkin,
+          checkout: draft.checkout,
+          depositDueDate: draft.depositDueDate,
+          channelKey: draft.channelKey,
+          sourceName: draft.sourceName,
+          tourName: draft.tourName,
+          bookingCode: finalBookingCode,
+          guestName: draft.guestName,
+          phone: draft.phone,
+          guestCount: it.guestCount,
+          totalAmount: roomTotal,
+          includeVat: draft.vatPercent === 8,
+          vatRate: draft.vatPercent === 8 ? 0.08 : 0,
+          preVatAmount: preVat,
+          vatAmount: vatAmt,
+          paidAmount: roomPaid,
+          paymentStatus: uiState.payMode === "paid_full" ? "paid" : (roomPaid > 0 ? "deposit" : "unpaid"),
+          cancelDispute: draft.cancelDispute,
+          cancelDisputeNote: draft.cancelDisputeNote,
+          extraBed: it.extraBed,
+          mergeBed: false,
+          confirmedBy: draft.confirmedBy,
+          notes: draft.notes
+        };
+      });
+
       const savedRooms = [];
+      let firstSavedId = "";
       for (let i = 0; i < payloads.length; i++) {
         const res = await client.saveBooking(payloads[i], {
           idempotencyKey: `bch_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`
@@ -639,39 +663,114 @@
           renderCategoryRows();
           return;
         }
+        if (!firstSavedId && res.booking && res.booking.id) firstSavedId = res.booking.id;
         savedRooms.push(payloads[i].roomId);
       }
 
-      // Ensure booking code input reflects saved code for immediate PDF export
-      if ($("bch-booking-code")) $("bch-booking-code").value = draft.bookingCode;
+      // Ensure booking code input reflects saved fixed code for immediate PDF approval/export
+      if ($("bch-booking-code")) $("bch-booking-code").value = finalBookingCode;
+      uiState.codeManuallyEdited = true;
       triggerGlobalRefresh();
       renderCategoryRows();
       renderSavedList();
 
-      showToast(`✅ Đã đồng bộ ${savedRooms.length} phòng (P.${savedRooms.join(", P.")}) lên Lịch • Trạng thái: ${draft.paymentStateLabel}`);
+      // Fire real Lock-Screen Web Push + Instant Broadcast to Manager/Admin phones
+      if (root.PMSNotifications && typeof root.PMSNotifications.notifyManagersNewBooking === "function") {
+        root.PMSNotifications.notifyManagersNewBooking({
+          actorName: draft.confirmedBy || "",
+          guestName: draft.guestName,
+          roomSummary: `P.${savedRooms.join(", P.")} (${savedRooms.length} phòng)`,
+          bookingCode: finalBookingCode,
+          channelKey: draft.channelKey,
+          channelLabel: draft.channelLabel,
+          sourceName: draft.sourceName,
+          checkin: draft.checkin,
+          checkout: draft.checkout,
+          totalAmount: draft.grandTotal,
+          refId: firstSavedId
+        });
+      }
+
+      showToast(`✅ Đã đồng bộ ${savedRooms.length} phòng (P.${savedRooms.join(", P.")}) • Mã ${finalBookingCode} • ${draft.paymentStateLabel}`);
     } finally {
       uiState.isSubmitting = false;
       if (saveBtn) saveBtn.disabled = false;
     }
   }
 
-  async function handleExportPdfFromForm() {
-    showFormError("");
-    const draft = buildLiveConfirmationDraft();
-    if (!draft.guestName) {
-      showFormError("Vui lòng nhập tên khách hàng trước khi xuất file PDF.");
-      if ($("bch-guest-name")) $("bch-guest-name").focus();
+  /* -------------------- Mandatory In-App PDF Approval Preview -------------------- */
+
+  function setApprovalZoom(zoomed) {
+    uiState.approvalZoomed = Boolean(zoomed);
+    const img = $("pdf-approval-img");
+    const btn = $("btn-pdf-approval-zoom");
+    if (img) img.classList.toggle("is-zoomed", uiState.approvalZoomed);
+    if (btn) btn.textContent = uiState.approvalZoomed ? "🔎 Thu gọn vừa màn hình" : "🔍 Phóng to xem chi tiết";
+  }
+
+  function closePdfApprovalModal() {
+    const modal = $("pdf-approval-modal");
+    if (modal) modal.classList.remove("open");
+    uiState.pendingApprovalDraft = null;
+  }
+
+  async function openPdfApprovalModal(draft) {
+    if (!draft) return;
+    if (!root.PMSPdfExport || typeof root.PMSPdfExport.renderBookingConfirmationCanvas !== "function") {
+      showFormError("Bộ dựng mẫu PDF chưa sẵn sàng.");
       return;
     }
+    uiState.pendingApprovalDraft = draft;
+    setApprovalZoom(false);
+
+    if ($("pdf-approval-code-pill")) $("pdf-approval-code-pill").textContent = `Mã: ${draft.bookingCode || "---"}`;
+    if ($("pdf-approval-guest-pill")) $("pdf-approval-guest-pill").textContent = `Khách: ${draft.recipientName || draft.guestName || "---"}`;
+    if ($("pdf-approval-total-pill")) $("pdf-approval-total-pill").textContent = `Tổng: ${formatVND(draft.grandTotal || 0)}`;
+
+    const loadingEl = $("pdf-approval-loading");
+    const imgEl = $("pdf-approval-img");
+    const confirmBtn = $("btn-pdf-approval-confirm-export");
+    if (loadingEl) {
+      loadingEl.style.display = "";
+      loadingEl.textContent = "⏳ Đang dựng bản xem trước PDF độ phân giải cao (200 DPI)...";
+    }
+    if (imgEl) {
+      imgEl.style.display = "none";
+      imgEl.removeAttribute("src");
+    }
+    if (confirmBtn) confirmBtn.disabled = true;
+
+    const modal = $("pdf-approval-modal");
+    if (modal) modal.classList.add("open");
+
+    try {
+      const canvas = await root.PMSPdfExport.renderBookingConfirmationCanvas(draft);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.94);
+      if (imgEl) {
+        imgEl.src = dataUrl;
+        imgEl.style.display = "block";
+      }
+      if (loadingEl) loadingEl.style.display = "none";
+      if (confirmBtn) confirmBtn.disabled = false;
+    } catch (err) {
+      if (loadingEl) {
+        loadingEl.textContent = `Không thể dựng bản xem trước PDF: ${(err && err.message) || err}`;
+      }
+    }
+  }
+
+  async function confirmExportPdfFromApproval() {
+    const draft = uiState.pendingApprovalDraft;
+    if (!draft) return;
     if (!root.PMSPdfExport || typeof root.PMSPdfExport.exportBookingConfirmationPdf !== "function") {
-      showFormError("Bộ xuất PDF chưa sẵn sàng.");
+      showToast("Bộ xuất PDF chưa sẵn sàng.");
       return;
     }
-    const btn = $("btn-bch-export-pdf");
+    const btn = $("btn-pdf-approval-confirm-export");
     const origTxt = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "⏳ Đang tạo file PDF...";
+      btn.textContent = "⏳ Đang xuất file PDF...";
     }
     try {
       const res = await root.PMSPdfExport.exportBookingConfirmationPdf(draft);
@@ -680,14 +779,42 @@
       } else if (res && res.method === "download") {
         showToast(`📄 Đã tải file PDF: ${res.filename}`);
       }
+      closePdfApprovalModal();
     } catch (err) {
-      showFormError(`Không thể tạo file PDF: ${(err && err.message) || err}`);
+      showToast(`Không thể tạo file PDF: ${(err && err.message) || err}`);
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = origTxt || "📄 Xuất PDF gửi khách";
+        btn.textContent = origTxt || "✅ Duyệt & Xuất file PDF gửi khách";
       }
     }
+  }
+
+  function exportExcelForDraft(draft) {
+    if (!draft) return;
+    const html = renderBookingConfirmationExcelHtml(draft);
+    const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const safeCode = String(draft.bookingCode || draft.recipientName || draft.guestName || "Dongvan").replace(/[^a-zA-Z0-9_-]+/g, "-");
+    a.href = url;
+    a.download = `Xac-nhan-dat-phong-${safeCode}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast(`📊 Đã xuất file Excel: ${a.download}`);
+  }
+
+  async function handleExportPdfFromForm() {
+    showFormError("");
+    const draft = buildLiveConfirmationDraft();
+    if (!draft.guestName) {
+      showFormError("Vui lòng nhập tên khách hàng trước khi xem duyệt & xuất file PDF.");
+      if ($("bch-guest-name")) $("bch-guest-name").focus();
+      return;
+    }
+    await openPdfApprovalModal(draft);
   }
 
   function handleExportExcelFromForm() {
@@ -697,18 +824,7 @@
       showFormError("Vui lòng nhập tên khách hàng trước khi xuất Excel.");
       return;
     }
-    const html = renderBookingConfirmationExcelHtml(draft);
-    const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const safeCode = String(draft.bookingCode || draft.guestName || "Dongvan").replace(/[^a-zA-Z0-9_-]+/g, "-");
-    a.href = url;
-    a.download = `Xac-nhan-dat-phong-${safeCode}.xls`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    showToast(`📊 Đã xuất file Excel: ${a.download}`);
+    exportExcelForDraft(draft);
   }
 
   /* -------------------- Tab 2: Saved Confirmations List -------------------- */
@@ -835,7 +951,7 @@
         </div>
 
         <div class="bch-saved-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-bch-item-pdf="${escapeHtml(b.id)}">📄 Xuất PDF</button>
+          <button type="button" class="btn btn-sm btn-primary" data-bch-item-pdf="${escapeHtml(b.id)}">👁 Duyệt &amp; PDF</button>
           <button type="button" class="btn btn-sm" data-bch-item-excel="${escapeHtml(b.id)}">📊 Excel</button>
           ${it.remaining > 0 ? `<button type="button" class="btn btn-sm btn-success" data-bch-item-paid="${escapeHtml(it.key)}">🟢 Đánh dấu Đã TT đủ</button>` : ""}
           <button type="button" class="btn btn-sm" data-bch-item-dispute="${escapeHtml(it.key)}">${b.cancelDispute ? "↩ Gỡ Hủy vướng QĐ" : "🟣 Hủy vướng QĐ"}</button>
@@ -852,13 +968,7 @@
     if (!lead) return;
     const data = buildBookingConfirmationData(lead, all, { includeGroup: true });
     if (!data) return;
-    try {
-      const res = await root.PMSPdfExport.exportBookingConfirmationPdf(data);
-      if (res && res.method === "share") showToast(`📄 Đã chia sẻ ${res.filename}`);
-      else if (res && res.method === "download") showToast(`📄 Đã tải ${res.filename}`);
-    } catch (err) {
-      showToast(`Lỗi xuất PDF: ${(err && err.message) || err}`);
-    }
+    await openPdfApprovalModal(data);
   }
 
   function quickExportItemExcel(leadId) {
@@ -869,18 +979,7 @@
     if (!lead) return;
     const data = buildBookingConfirmationData(lead, all, { includeGroup: true });
     if (!data) return;
-    const html = renderBookingConfirmationExcelHtml(data);
-    const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const safeCode = String(data.bookingCode || data.recipientName || "Dongvan").replace(/[^a-zA-Z0-9_-]+/g, "-");
-    a.href = url;
-    a.download = `Xac-nhan-dat-phong-${safeCode}.xls`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    showToast(`📊 Đã xuất ${a.download}`);
+    exportExcelForDraft(data);
   }
 
   async function quickMarkGroupPaidFull(itemKey) {
@@ -976,6 +1075,36 @@
       if (e.target === modal) closeModal();
     });
 
+    // Mandatory In-App PDF Approval Preview Modal controls
+    const approvalModal = $("pdf-approval-modal");
+    if (approvalModal && !approvalModal._approvalBound) {
+      approvalModal._approvalBound = true;
+      if ($("btn-close-pdf-approval")) $("btn-close-pdf-approval").addEventListener("click", closePdfApprovalModal);
+      if ($("btn-pdf-approval-back")) $("btn-pdf-approval-back").addEventListener("click", closePdfApprovalModal);
+      approvalModal.addEventListener("click", (e) => {
+        if (e.target === approvalModal) closePdfApprovalModal();
+      });
+      if ($("btn-pdf-approval-zoom")) {
+        $("btn-pdf-approval-zoom").addEventListener("click", () => setApprovalZoom(!uiState.approvalZoomed));
+      }
+      if ($("pdf-approval-img")) {
+        $("pdf-approval-img").addEventListener("click", () => setApprovalZoom(!uiState.approvalZoomed));
+      }
+      if ($("btn-pdf-approval-confirm-export")) {
+        $("btn-pdf-approval-confirm-export").addEventListener("click", confirmExportPdfFromApproval);
+      }
+      if ($("btn-pdf-approval-excel")) {
+        $("btn-pdf-approval-excel").addEventListener("click", () => {
+          if (uiState.pendingApprovalDraft) exportExcelForDraft(uiState.pendingApprovalDraft);
+        });
+      }
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && approvalModal.classList.contains("open")) {
+          closePdfApprovalModal();
+        }
+      });
+    }
+
     // Tabs
     modal.querySelectorAll("[data-bch-tab]").forEach((btn) => {
       btn.addEventListener("click", () => setTab(btn.dataset.bchTab));
@@ -1031,13 +1160,12 @@
       });
     }
 
-    // Regenerate booking code
+    // Regenerate / Re-sync DVM booking code
     if ($("btn-bch-regen-code")) {
       $("btn-bch-regen-code").addEventListener("click", () => {
-        if ($("bch-booking-code")) {
-          $("bch-booking-code").value = generateAutoBookingCode(uiState.channelKey);
-          recalcSummary();
-        }
+        uiState.codeManuallyEdited = false;
+        syncPreviewDvmCodeIfAuto();
+        recalcSummary();
       });
     }
 
@@ -1089,7 +1217,7 @@
       $("bch-rows-list").addEventListener("input", onRowField);
     }
 
-    // Dates change -> refresh room availability
+    // Dates change -> refresh room availability & synchronized DVM booking code
     ["bch-checkin", "bch-checkout"].forEach((id) => {
       const el = $(id);
       if (!el) return;
@@ -1097,6 +1225,7 @@
         if (id === "bch-checkin" && $("bch-checkout") && $("bch-checkout").value <= el.value) {
           $("bch-checkout").value = addDaysISO(el.value, 1);
         }
+        syncPreviewDvmCodeIfAuto();
         renderCategoryRows();
         recalcSummary();
       });
@@ -1107,6 +1236,9 @@
       const el = $(id);
       if (!el) return;
       el.addEventListener("input", () => {
+        if (id === "bch-booking-code") {
+          uiState.codeManuallyEdited = Boolean(el.value.trim());
+        }
         if (id === "bch-paid-amount" || id === "bch-extrabed-rate") {
           const cleaned = formatNumberInput(el.value);
           if (el.value !== cleaned) el.value = cleaned;
@@ -1171,7 +1303,10 @@
   root.PMSBookingConfirmUI = {
     openModal,
     closeModal,
+    openPdfApprovalModal,
+    closePdfApprovalModal,
     buildLiveConfirmationDraft,
+    previewNextDvmCode,
     renderSavedList,
     bindEvents
   };

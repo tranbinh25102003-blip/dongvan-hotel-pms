@@ -2482,16 +2482,27 @@
         initialPaymentNote = ($("field-init-pay-note") && $("field-init-pay-note").value.trim()) || "";
       }
 
+      const checkinVal = $("field-checkin").value;
+      const checkoutVal = $("field-checkout").value;
+      let bookingCodeVal = $("field-booking-code").value.trim();
+      if (!existingId && !bookingCodeVal && typeof store.allocateBookingCode === "function") {
+        const alloc = await store.allocateBookingCode(checkinVal, checkoutVal);
+        if (alloc && alloc.code) {
+          bookingCodeVal = alloc.code;
+          $("field-booking-code").value = bookingCodeVal;
+        }
+      }
+
       const payload = {
         id: existingId,
         roomId,
         bookingDate: $("field-booking-date").value || getTodayISO(),
-        checkin: $("field-checkin").value,
-        checkout: $("field-checkout").value,
+        checkin: checkinVal,
+        checkout: checkoutVal,
         channelKey: chKey,
         sourceName,
         tourName,
-        bookingCode: $("field-booking-code").value.trim(),
+        bookingCode: bookingCodeVal,
         guestName: $("field-guest-name").value.trim(),
         phone: $("field-phone").value.trim(),
         guestCount: $("field-guest-count").value,
@@ -2528,6 +2539,10 @@
           renderAll();
         }
         return;
+      }
+
+      if (res.booking && res.booking.bookingCode && typeof store.recordBookingCodeUsed === "function") {
+        store.recordBookingCodeUsed(res.booking.checkin, res.booking.bookingCode);
       }
 
       state.bookings = res.bookings;
@@ -2571,12 +2586,31 @@
       $("booking-modal").classList.remove("open");
       renderAll();
       onDataMutated("save");
+
+      // Fire real Lock-Screen Web Push + Instant Broadcast to Manager/Admin phones on NEW bookings
+      if (!res.isUpdate && res.booking && window.PMSNotifications && typeof window.PMSNotifications.notifyManagersNewBooking === "function") {
+        window.PMSNotifications.notifyManagersNewBooking({
+          actorName: res.booking.confirmedBy || "",
+          guestName: res.booking.guestName,
+          roomId: res.booking.roomId,
+          roomSummary: `P.${room ? room.name : res.booking.roomId}`,
+          bookingCode: res.booking.bookingCode || "",
+          channelKey: res.booking.channelKey || chKey,
+          channelLabel: res.booking.sourceName || sourceName,
+          sourceName: res.booking.sourceName || sourceName,
+          checkin: res.booking.checkin,
+          checkout: res.booking.checkout,
+          totalAmount: res.booking.totalAmount,
+          refId: res.booking.id
+        });
+      }
+
       if (syncedSiblings > 0 && failedSiblings > 0) {
         showToast(`Đã lưu P.${room.name} & đồng bộ ${syncedSiblings} phòng (${failedSiblings} phòng cần kiểm tra lại)`);
       } else if (syncedSiblings > 0) {
         showToast(`Đã lưu P.${room.name} & tự động đồng bộ cho ${syncedSiblings} phòng khác trong đoàn ${res.booking.bookingCode}`);
       } else {
-        showToast(res.isUpdate ? `Đã cập nhật phòng ${room.name} (đã sao lưu tự động)` : `Đã đặt phòng ${room.name} cho ${res.booking.guestName} (đã sao lưu tự động)`);
+        showToast(res.isUpdate ? `Đã cập nhật phòng ${room.name} (đã sao lưu tự động)` : `Đã đặt phòng ${room.name} cho ${res.booking.guestName} • Mã ${res.booking.bookingCode || "---"}`);
       }
       if (typeof store.notifyIdleCheck === "function") store.notifyIdleCheck();
     } finally {
@@ -5237,6 +5271,17 @@
     $("field-checkin").addEventListener("change", () => { if (!$("field-checkout").value || $("field-checkout").value <= $("field-checkin").value) $("field-checkout").value = addDaysISO($("field-checkin").value, 1); updateNightsDisplay(); saveDraft(); });
     $("field-checkout").addEventListener("change", () => { updateNightsDisplay(); saveDraft(); });
     $("field-booking-code").addEventListener("input", renderModalGroupSummary);
+    if ($("btn-pc-gen-dvm-code")) {
+      $("btn-pc-gen-dvm-code").addEventListener("click", () => {
+        const ci = $("field-checkin").value || getTodayISO();
+        const co = $("field-checkout").value || addDaysISO(ci, 1);
+        const counters = typeof store.getBookingCodeCounters === "function" ? store.getBookingCodeCounters() : {};
+        const next = Core.computeNextDvmBookingCode(ci, co, store.getBookings(), counters);
+        $("field-booking-code").value = next.code;
+        renderModalGroupSummary();
+        saveDraft();
+      });
+    }
     document.querySelectorAll(".pay-tab").forEach((tab) => tab.addEventListener("click", () => { setPaymentStatusTab(tab.dataset.pay, true); saveDraft(); }));
     document.querySelectorAll(".pay-dest-btn[data-init-fund]").forEach((btn) => {
       btn.addEventListener("click", () => {

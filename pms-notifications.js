@@ -142,31 +142,282 @@
     return Notification.permission || "default";
   }
 
+  const pushState = {
+    subscribed: false,
+    endpoint: "",
+    lastError: ""
+  };
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const rawData = atob(base64);
+    const out = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i++) out[i] = rawData.charCodeAt(i);
+    return out;
+  }
+
+  function bytesToBase64Url(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function isStandalonePwa() {
+    try {
+      return Boolean(
+        (root.matchMedia && root.matchMedia("(display-mode: standalone)").matches) ||
+        (root.navigator && root.navigator.standalone === true)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isIOSDevice() {
+    try {
+      return /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    } catch {
+      return false;
+    }
+  }
+
+  function detectDeviceLabel() {
+    const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+    if (/iPhone/i.test(ua)) return "iPhone PWA";
+    if (/iPad/i.test(ua)) return "iPad PWA";
+    if (/Android/i.test(ua)) return "Android PWA";
+    if (/Macintosh/i.test(ua)) return "Mac Desktop";
+    if (/Windows/i.test(ua)) return "Windows PC";
+    return "Thiết bị PMS";
+  }
+
+  async function subscribeDeviceToWebPush(silent = false) {
+    const cfg = root.PMS_SUPABASE_CONFIG;
+    const store = root.pmsClient;
+    if (!cfg || !cfg.vapidPublicKey) {
+      pushState.lastError = "Chưa cấu hình VAPID Public Key.";
+      return { ok: false, error: pushState.lastError };
+    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in root)) {
+      pushState.lastError = isIOSDevice() && !isStandalonePwa()
+        ? "Trên iPhone cần Thêm vào Màn hình chính (Safari → Chia sẻ → Thêm vào MH chính) để bật Push màn hình khóa."
+        : "Trình duyệt chưa hỗ trợ PushManager.";
+      return { ok: false, error: pushState.lastError };
+    }
+    if (getNotificationPermission() !== "granted") {
+      return { ok: false, error: "Chưa cấp quyền thông báo." };
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg || !reg.pushManager) {
+        return { ok: false, error: "Service Worker chưa sẵn sàng." };
+      }
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(cfg.vapidPublicKey)
+        });
+      }
+      const p256dhBuf = sub.getKey ? sub.getKey("p256dh") : null;
+      const authBuf = sub.getKey ? sub.getKey("auth") : null;
+      const p256dh = p256dhBuf ? bytesToBase64Url(p256dhBuf) : "";
+      const auth = authBuf ? bytesToBase64Url(authBuf) : "";
+      if (!sub.endpoint || !p256dh || !auth) {
+        return { ok: false, error: "Không đọc được khóa Push thiết bị." };
+      }
+
+      pushState.endpoint = sub.endpoint;
+      if (store && typeof store.upsertPushSubscription === "function") {
+        const res = await store.upsertPushSubscription({
+          endpoint: sub.endpoint,
+          p256dh,
+          auth,
+          deviceLabel: detectDeviceLabel(),
+          userAgent: navigator.userAgent || ""
+        });
+        if (res && res.ok) {
+          pushState.subscribed = true;
+          pushState.lastError = "";
+          if (state.drawerOpen) renderDrawer();
+          return { ok: true, endpoint: sub.endpoint };
+        }
+        pushState.lastError = (res && res.error) || "Chưa lưu được đăng ký Push lên Supabase (hãy chạy SQL migration v2.9.1).";
+        if (!silent) showToast(pushState.lastError, "error");
+        if (state.drawerOpen) renderDrawer();
+        return { ok: false, error: pushState.lastError };
+      }
+      return { ok: false, error: "Chế độ cục bộ không dùng Push Cloud." };
+    } catch (err) {
+      pushState.lastError = (err && err.message) || String(err);
+      if (!silent) showToast(`Lỗi đăng ký Push màn hình khóa: ${pushState.lastError}`, "error");
+      if (state.drawerOpen) renderDrawer();
+      return { ok: false, error: pushState.lastError };
+    }
+  }
+
   async function requestDevicePermission() {
     unlockAudioContext();
     if (typeof Notification === "undefined") {
-      showToast("Trình duyệt này chưa hỗ trợ thông báo đẩy hệ thống.", "error");
+      showToast(
+        isIOSDevice()
+          ? "Trên iPhone: mở Safari → Chia sẻ → Thêm vào Màn hình chính, mở app từ màn hình chính rồi bật thông báo."
+          : "Trình duyệt này chưa hỗ trợ thông báo đẩy hệ thống.",
+        "error"
+      );
       return "unsupported";
     }
     try {
       const perm = await Notification.requestPermission();
-      renderDrawer();
-      updatePermissionLabels();
       if (perm === "granted") {
-        showToast("✓ Đã bật thông báo tức thì về điện thoại / máy tính!", "success");
+        const pushRes = await subscribeDeviceToWebPush(false);
+        renderDrawer();
+        updatePermissionLabels();
+        showToast(
+          pushRes.ok
+            ? "✓ Đã bật thông báo màn hình khóa (APNs/FCM) cho thiết bị này!"
+            : "✓ Đã bật thông báo thiết bị (đăng ký Push nền sẽ kích hoạt ngay sau khi cập nhật Supabase).",
+          "success"
+        );
         dispatchDeviceNotification({
-          title: "Dongvan Hotel PMS — Đã bật thông báo tức thì!",
-          body: "Mọi đơn đặt phòng & khách chờ cọc 15p từ Website sẽ báo ngay về máy trong vòng < 1 giây.",
+          title: "Dongvan Hotel PMS — Đã bật thông báo!",
+          body: pushRes.ok
+            ? "Điện thoại của bạn sẽ nhận thông báo ngay ngoài màn hình khóa khi có nhân viên hoặc khách Website đặt phòng."
+            : "Thông báo tức thì trong app đã sẵn sàng.",
           tag: "dvh-notif-enabled",
           urgent: false
         });
-      } else if (perm === "denied") {
-        showToast("Thông báo đang bị chặn — hãy mở Cài đặt trình duyệt/điện thoại để cho phép Dongvan Hotel gửi thông báo.", "error");
+      } else {
+        renderDrawer();
+        updatePermissionLabels();
+        if (perm === "denied") {
+          showToast("Thông báo đang bị chặn — hãy mở Cài đặt trình duyệt/điện thoại để cho phép Dongvan Hotel gửi thông báo.", "error");
+        }
       }
       return perm;
     } catch {
       return getNotificationPermission();
     }
+  }
+
+  // Called whenever ANY staff saves a new booking (PC Calendar, Mobile Schedule, Confirmation Hub)
+  // Fires BOTH instant Realtime Broadcast (<300ms foreground) AND real Web Push to Manager/Super Admin lock screens!
+  async function notifyManagersNewBooking(info = {}) {
+    const store = root.pmsClient;
+    const cfg = root.PMS_SUPABASE_CONFIG;
+    const authUser = store && typeof store.getAuthState === "function" ? (store.getAuthState().user || {}) : {};
+    const actorName = String(info.actorName || authUser.staffName || authUser.username || "Nhân viên").trim();
+    const guestName = String(info.guestName || "Khách hàng").trim();
+    const roomSummary = String(info.roomSummary || (info.roomId ? `P.${info.roomId}` : "Phòng")).trim();
+    const codePart = info.bookingCode ? ` • Mã ${info.bookingCode}` : "";
+    const chLabel = String(info.channelLabel || info.sourceName || "App PMS").trim();
+    const dateRange = info.checkin && info.checkout
+      ? `${formatDateVN(info.checkin)} → ${formatDateVN(info.checkout)}`
+      : "";
+    const amountTxt = info.totalAmount ? ` • ${formatVND(info.totalAmount)}` : "";
+
+    const title = `🔔 ${actorName} vừa đặt phòng mới (${chLabel})`;
+    const body = `${guestName} • ${roomSummary}${dateRange ? ` • ${dateRange}` : ""}${amountTxt}${codePart}`;
+
+    // 1. Instant foreground Realtime Broadcast for open Manager phones
+    if (store && typeof store.broadcastStaffBookingEvent === "function") {
+      store.broadcastStaffBookingEvent({
+        title,
+        body,
+        guestName,
+        roomSummary,
+        bookingCode: info.bookingCode || "",
+        refId: info.refId || "",
+        channelKey: info.channelKey || "other",
+        channelLabel: chLabel
+      });
+    }
+
+    // 2. Real Lock-Screen Web Push (Apple APNs / Google FCM) via Supabase Edge Function
+    if (cfg && cfg.pushFunctionUrl && cfg.anonKey) {
+      try {
+        await fetch(cfg.pushFunctionUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: cfg.anonKey,
+            Authorization: `Bearer ${cfg.anonKey}`
+          },
+          body: JSON.stringify({
+            eventType: "staff_booking_created",
+            title,
+            body,
+            tag: `dvh-bk-${info.bookingCode || info.refId || Date.now()}`,
+            refType: "booking",
+            refId: info.refId || "",
+            bookingCode: info.bookingCode || "",
+            targetRoles: ["super_admin", "manager"],
+            excludeEndpoint: pushState.endpoint || ""
+          })
+        });
+      } catch { /* non-blocking background push */ }
+    }
+  }
+
+  async function sendLockScreenTestPush(delayMs = 4000) {
+    const cfg = root.PMS_SUPABASE_CONFIG;
+    if (!pushState.subscribed || !pushState.endpoint) {
+      const subRes = await subscribeDeviceToWebPush(false);
+      if (!subRes.ok) return subRes;
+    }
+    if (!cfg || !cfg.pushFunctionUrl || !cfg.anonKey) {
+      showToast("Chưa có cấu hình Push Server (chế độ cục bộ).", "error");
+      return { ok: false };
+    }
+    showToast(`🔒 Hãy TẮT MÀN HÌNH điện thoại ngay! Thông báo thật sẽ nổ sau ${Math.round(delayMs / 1000)} giây...`, "success");
+    setTimeout(async () => {
+      try {
+        const res = await fetch(cfg.pushFunctionUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: cfg.anonKey,
+            Authorization: `Bearer ${cfg.anonKey}`
+          },
+          body: JSON.stringify({
+            eventType: "test_push",
+            title: "🔔 Dongvan Hotel PMS — Thông báo màn hình khóa OK!",
+            body: "Điện thoại quản lý đã kết nối Web Push thành công. Khi nhân viên đặt phòng, máy tắt màn hình vẫn báo ngay!",
+            tag: `dvh-test-${Date.now()}`,
+            onlyEndpoint: pushState.endpoint
+          })
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.ok || j.sent === 0) {
+          showToast(j.error || "Chưa gửi được Push nền — kiểm tra đã deploy Edge Function send-pms-push & VAPID Secrets trên Supabase.", "error");
+        }
+      } catch {
+        showToast("Không kết nối được tới hàm send-pms-push trên Supabase.", "error");
+      }
+    }, delayMs);
+    return { ok: true };
+  }
+
+  function notifyInstantStaffBooking(delta) {
+    if (!delta) return;
+    const store = root.pmsClient;
+    const role = store && typeof store.getRole === "function" ? store.getRole() : "";
+    // Prioritize Super Admin & Manager alerts when another staff creates a booking
+    if (role && role !== "super_admin" && role !== "manager") return;
+    pushNotification({
+      id: `staff_bk_${delta.bookingCode || delta.refId || delta.ts || Date.now()}`,
+      kind: "booking",
+      channelKey: delta.channelKey || "other",
+      channelLabel: delta.channelLabel || "App PMS",
+      title: delta.title || `🔔 ${delta.actor || "Nhân viên"} vừa đặt phòng mới`,
+      body: delta.body || `${delta.guestName || "Khách"} • ${delta.roomSummary || ""}`,
+      refType: "booking",
+      refId: delta.refId || "",
+      createdAt: delta.ts || new Date().toISOString()
+    }, { notifyOS: true, chime: true, urgent: true });
+    showToast(delta.title || "🔔 Vừa có nhân viên tạo đặt phòng mới!", "success");
   }
 
   async function dispatchDeviceNotification({ title, body, tag, refType, refId, urgent = true }) {
@@ -529,35 +780,44 @@
     if (!modal || !body) return;
 
     const perm = getNotificationPermission();
+    const iosNotInstalled = isIOSDevice() && !isStandalonePwa();
     if (permBar) {
       if (perm === "granted") {
+        const pushBadge = pushState.subscribed
+          ? `<span style="color:#15803d; font-weight:800;">🔒 Push màn hình khóa (APNs/FCM): ĐÃ KẾT NỐI</span>`
+          : `<span style="color:#b45309; font-weight:800;">⏳ Push màn hình khóa: ${escapeHtml(pushState.lastError || "Chưa đăng ký thiết bị")}</span>`;
         permBar.innerHTML = `
-          <div class="notif-perm-row is-granted">
-            <span>⚡ <strong>Thông báo tức thì (&lt;1 giây) đang BẬT</strong> — báo ngay về Điện thoại &amp; PC khi khách Website chờ cọc hoặc có booking mới</span>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" id="btn-notif-sync-now">🔄 Quét ngay</button>
-              <button type="button" class="btn btn-sm" id="btn-notif-toggle-sound">${state.soundEnabled ? "🔊 Chuông: Bật" : "🔇 Chuông: Tắt"}</button>
-              <button type="button" class="btn btn-sm" id="btn-notif-test-push">Thử báo về máy</button>
+          <div class="notif-perm-row is-granted" style="flex-direction:column; align-items:stretch; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span>⚡ <strong>Thông báo tức thì đang BẬT</strong> • ${pushBadge}</span>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                ${!pushState.subscribed ? `<button type="button" class="btn btn-sm btn-primary" id="btn-notif-resub-push">📲 Đăng ký màn hình khóa</button>` : ""}
+                <button type="button" class="btn btn-sm btn-primary" id="btn-notif-lockscreen-test" title="Gửi Push thật sau 4 giây — bấm xong tắt màn hình để kiểm tra">🔒 Thử màn hình khóa (4s)</button>
+                <button type="button" class="btn btn-sm" id="btn-notif-sync-now">🔄 Quét ngay</button>
+                <button type="button" class="btn btn-sm" id="btn-notif-toggle-sound">${state.soundEnabled ? "🔊 Chuông: Bật" : "🔇 Chuông: Tắt"}</button>
+                <button type="button" class="btn btn-sm" id="btn-notif-test-push">Thử báo nhanh</button>
+              </div>
             </div>
+            ${iosNotInstalled ? `<div style="font-size:11.5px; color:#92400e;">💡 Trên iPhone: để nhận thông báo khi <strong>tắt màn hình</strong>, hãy mở Safari → Chia sẻ → <strong>Thêm vào Màn hình chính</strong> rồi mở app từ biểu tượng đó.</div>` : ""}
           </div>
         `;
       } else if (perm === "denied") {
         permBar.innerHTML = `
           <div class="notif-perm-row is-denied">
-            <span>⚠️ Trình duyệt đang chặn thông báo. Hãy vào <strong>Cài đặt trang web → Thông báo → Cho phép</strong> để nhận báo về điện thoại/PC.</span>
+            <span>⚠️ Trình duyệt đang chặn thông báo. Hãy vào <strong>Cài đặt điện thoại / trình duyệt → Thông báo → Cho phép Dongvan Hotel</strong> để nhận báo khi khóa màn hình.</span>
           </div>
         `;
       } else if (perm === "default") {
         permBar.innerHTML = `
           <div class="notif-perm-row is-default">
-            <span>📲 Cài app lên màn hình chính và bật thông báo để nhận cảnh báo khách đặt phòng như app chính thống!</span>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-notif-enable-push">🔔 Bật thông báo điện thoại / PC</button>
+            <span>📲 Bật thông báo để nhận cảnh báo ngay ngoài <strong>màn hình khóa điện thoại</strong> khi có nhân viên đặt phòng hoặc khách Website chờ cọc!</span>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-notif-enable-push">🔔 Bật thông báo màn hình khóa</button>
           </div>
         `;
       } else {
         permBar.innerHTML = `
           <div class="notif-perm-row is-default">
-            <span>🔔 Để nhận thông báo đẩy trên iPhone/iPad: mở bằng Safari → Chia sẻ → <strong>Thêm vào MH chính</strong> (iOS 16.4+) rồi mở app và bật thông báo.</span>
+            <span>🔔 Để nhận thông báo khi <strong>điện thoại đang tắt màn hình</strong> trên iPhone/iPad: mở trang bằng <strong>Safari → Chia sẻ (⬆) → Thêm vào Màn hình chính</strong> (iOS 16.4+), sau đó mở app từ màn hình chính và bấm Bật thông báo.</span>
           </div>
         `;
       }
@@ -599,7 +859,7 @@
             <div class="notif-card-body">${escapeHtml(it.body)}</div>
           </div>
         `).join("")
-      : `<div class="notif-empty">Chưa có thông báo booking mới nào trong mục này. Mọi đơn đặt phòng mới từ Website, Booking.com, Agoda, Airbnb, Zalo, Gmail sẽ tự động hiển thị tại đây.</div>`;
+      : `<div class="notif-empty">Chưa có thông báo booking mới nào trong mục này. Mọi đơn đặt phòng mới từ nhân viên, Website, Booking.com, Agoda, Airbnb, Zalo, Gmail sẽ tự động hiển thị tại đây.</div>`;
 
     body.innerHTML = `${pinnedHtml}<div class="notif-section-title" style="margin-top:${pinnedHtml ? "12px" : "0"};">LỊCH SỬ THÔNG BÁO BOOKING &amp; CHỜ CỌC</div>${listHtml}`;
 
@@ -613,6 +873,9 @@
     if (!modal) return;
     state.drawerOpen = true;
     modal.classList.add("open");
+    if (getNotificationPermission() === "granted" && !pushState.subscribed) {
+      subscribeDeviceToWebPush(true).catch(() => {});
+    }
     renderDrawer();
   }
 
@@ -662,6 +925,16 @@
       }
       if (e.target.closest("#btn-notif-enable-push") || e.target.closest("#btn-pc-notif-perm")) {
         requestDevicePermission();
+        return;
+      }
+      if (e.target.closest("#btn-notif-resub-push")) {
+        subscribeDeviceToWebPush(false).then((r) => {
+          if (r && r.ok) showToast("✓ Đã đăng ký thông báo màn hình khóa thành công!", "success");
+        });
+        return;
+      }
+      if (e.target.closest("#btn-notif-lockscreen-test")) {
+        sendLockScreenTestPush(4000);
         return;
       }
       if (e.target.closest("#btn-notif-test-push")) {
@@ -732,6 +1005,11 @@
         const d = ev && ev.data ? ev.data : {};
         if (d.type === "NOTIF_CLICK") {
           handleJump(d.refType || "hold", d.refId || "");
+        } else if (d.type === "PUSH_RECEIVED" && d.payload) {
+          const store = root.pmsClient;
+          if (store && typeof store.pullLatest === "function") {
+            store.pullLatest().catch(() => {});
+          }
         }
       });
     }
@@ -752,7 +1030,19 @@
       }
       syncFromStore(store);
       if (typeof store.subscribe === "function") {
-        store.subscribe(() => syncFromStore(store));
+        store.subscribe(() => {
+          syncFromStore(store);
+          // Silently ensure Web Push subscription is registered on Supabase after login
+          if (getNotificationPermission() === "granted" && !pushState.subscribed) {
+            const auth = typeof store.getAuthState === "function" ? store.getAuthState() : null;
+            if (auth && auth.authenticated) {
+              subscribeDeviceToWebPush(true).catch(() => {});
+            }
+          }
+        });
+      }
+      if (getNotificationPermission() === "granted") {
+        setTimeout(() => subscribeDeviceToWebPush(true).catch(() => {}), 1800);
       }
       // Run 1-second countdown ticker + 15-second auto-expiry sweep
       if (!state.tickTimer) state.tickTimer = setInterval(tickCountdowns, 1000);
@@ -768,6 +1058,10 @@
     openDrawer,
     closeDrawer,
     requestDevicePermission,
+    subscribeDeviceToWebPush,
+    sendLockScreenTestPush,
+    notifyManagersNewBooking,
+    notifyInstantStaffBooking,
     syncFromStore,
     pushNotification,
     notifyInstantWebsiteHold,
