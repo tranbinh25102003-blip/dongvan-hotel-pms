@@ -6,7 +6,7 @@
      so existing home-screen icons ALWAYS load the newest deployed version.
    ========================================================================== */
 
-const CACHE_NAME = "dongvan-hotel-shell-v34";
+const CACHE_NAME = "dongvan-hotel-shell-v35";
 const isHotelCache = key => /^dongvan-hotel-shell-v[0-9]+$/.test(key);
 const PRECACHE_URLS = [
   "./",

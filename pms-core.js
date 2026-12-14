@@ -1960,11 +1960,29 @@
         <td class="c-right">${formatConfirmationNumber(r.totalAmount)}</td>
       </tr>`).join("");
 
-    const vatClause = data.vatPercent > 0
-      ? "Giá phòng đã bao gồm VAT, đã bao gồm phí phục vụ/ Rates includes VAT, include service charge."
-      : "Giá phòng chưa bao gồm VAT, đã bao gồm phí phục vụ/ Rates excludes VAT, includes service charge.";
-    const statusLabel = data.paymentStateLabel || (data.paymentLeft === 0 && data.grandTotal > 0 ? "Đã thanh toán đủ" : data.depositAmount > 0 ? "Đã đặt cọc" : "Chờ đặt cọc");
-    const duePart = data.depositDueDateVN ? ` • Hạn đặt cọc: ${data.depositDueDateVN}` : "";
+    const vatClause = data.vatExcluded
+      ? "Giá phòng chưa bao gồm VAT, đã bao gồm phí phục vụ/ Rates excludes VAT, includes service charge."
+      : "Giá phòng đã bao gồm VAT, đã bao gồm phí phục vụ/ Rates includes VAT, include service charge.";
+
+    const extraVatRowHtml = Number(data.vatAmount) > 0
+      ? `<tr class="bc-sum-row">
+            <td></td>
+            <td colspan="3" class="c-center"><i>Tax VAT/ VAT</i></td>
+            <td class="c-center"><i>${data.vatPercent}%</i></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td class="c-right">${formatConfirmationNumber(data.vatAmount)}</td>
+          </tr>`
+      : "";
+
+    const extraMetaRowHtml = (data.recipientPhone || data.depositDueDateVN)
+      ? `<tr>
+          <td class="bc-meta-lbl">${data.recipientPhone ? "Số điện thoại khách:" : ""}</td>
+          <td class="bc-meta-val">${data.recipientPhone ? `<strong>${escapeHtml(data.recipientPhone)}</strong>` : ""}</td>
+          <td class="bc-meta-lbl-r">${data.depositDueDateVN ? `Hạn đặt cọc: <strong class="bc-red">${escapeHtml(data.depositDueDateVN)}</strong>` : ""}</td>
+        </tr>`
+      : "";
 
     const sheetInner = `
     <div class="bc-sheet">
@@ -1985,20 +2003,16 @@
           <td class="bc-meta-lbl-r">Người gửi: <strong>${escapeHtml(data.senderName)}</strong></td>
         </tr>
         <tr>
-          <td class="bc-meta-lbl">Số điện thoại khách:</td>
-          <td class="bc-meta-val"><strong>${escapeHtml(data.recipientPhone || "—")}</strong></td>
-          <td class="bc-meta-lbl-r">Điện thoại KS: 0912122721 - 0912251169</td>
-        </tr>
-        <tr>
-          <td class="bc-meta-lbl">Đơn vị / Nền tảng:</td>
-          <td class="bc-meta-val">${escapeHtml(data.unitName || data.channelLabel || "Khách lẻ")}${data.channelLabel && data.unitName && data.unitName !== data.channelLabel ? ` (${escapeHtml(data.channelLabel)})` : ""}</td>
-          <td class="bc-meta-lbl-r">Email: Dongvanvilleduhmong@gmail.com</td>
+          <td class="bc-meta-lbl">Đơn vị:</td>
+          <td class="bc-meta-val">${escapeHtml(data.unitName)}</td>
+          <td class="bc-meta-lbl-r">Điện thoại: 0912122721 - 0912251169</td>
         </tr>
         <tr>
           <td class="bc-meta-lbl">Mã số đặt phòng/Code:</td>
-          <td class="bc-meta-val"><strong>${escapeHtml(data.bookingCode)}</strong></td>
-          <td class="bc-meta-lbl-r">Trạng thái: <strong>${escapeHtml(statusLabel)}${escapeHtml(duePart)}</strong></td>
+          <td class="bc-meta-val">${escapeHtml(data.bookingCode)}</td>
+          <td class="bc-meta-lbl-r">Email: Dongvanvilleduhmong@gmail.com</td>
         </tr>
+        ${extraMetaRowHtml}
       </table>
 
       <div class="bc-greet-vi">LỜI CHÀO NỒNG NHIỆT NHẤT TỪ DONGVAN VILLE DU H'MONG HOTEL</div>
@@ -2027,39 +2041,36 @@
         <tbody>
           ${rowsHtml}
           <tr class="bc-sum-row">
-            <td colspan="4" class="c-center"><strong><i>Total amount/ Tổng</i></strong></td>
-            <td class="c-center"><strong>${data.totalRooms || ""}</strong></td>
             <td></td>
-            <td class="c-center"><strong>${data.totalPax}</strong></td>
+            <td colspan="3" class="c-center"><strong><i>Total amount/ Tổng</i></strong></td>
+            <td class="c-center"><i>${data.totalRooms || ""}</i></td>
             <td></td>
-            <td class="c-right"><strong>${formatConfirmationNumber(data.subtotalAmount)}</strong></td>
+            <td class="c-center"><i>${data.totalPax}</i></td>
+            <td></td>
+            <td class="c-right"><strong><i>${formatConfirmationNumber(data.subtotalAmount)}</i></strong></td>
           </tr>
           <tr class="bc-sum-row">
-            <td colspan="4" class="c-center"><i>Discount/ Chiết khấu</i></td>
+            <td></td>
+            <td colspan="3" class="c-center"><i>Discount/ Chiết khấu</i></td>
             <td class="c-center"><i>${data.discountPercent}%</i></td>
             <td></td>
             <td></td>
             <td></td>
             <td class="c-right">${formatConfirmationNumber(data.discountAmount)}</td>
           </tr>
+          ${extraVatRowHtml}
           <tr class="bc-sum-row">
-            <td colspan="4" class="c-center"><i>Tax VAT/ VAT</i></td>
-            <td class="c-center"><i>${data.vatPercent}%</i></td>
+            <td></td>
+            <td colspan="3" class="c-center">Total amount/ Tổng</td>
             <td></td>
             <td></td>
             <td></td>
-            <td class="c-right">${formatConfirmationNumber(data.vatAmount)}</td>
+            <td></td>
+            <td class="c-right">${formatConfirmationNumber(data.grandTotal)}</td>
           </tr>
           <tr class="bc-sum-row">
-            <td colspan="4" class="c-center">Total amount/ Tổng</td>
             <td></td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td class="c-right"><strong>${formatConfirmationNumber(data.grandTotal)}</strong></td>
-          </tr>
-          <tr class="bc-sum-row">
-            <td colspan="4" class="c-center"><i>Deposit/ Đặt cọc</i></td>
+            <td colspan="3" class="c-center"><i>Deposit/ Đặt cọc</i></td>
             <td class="c-center"><i>${data.depositPercent}%</i></td>
             <td></td>
             <td></td>
@@ -2067,7 +2078,8 @@
             <td class="c-right">${formatConfirmationNumber(data.depositAmount)}</td>
           </tr>
           <tr class="bc-payleft-row">
-            <td colspan="4" class="c-center"><strong>Payment left/ Còn phải thanh toán</strong></td>
+            <td></td>
+            <td colspan="3" class="c-center"><strong>Payment left/ Còn phải thanh toán</strong></td>
             <td></td>
             <td></td>
             <td></td>
@@ -2079,7 +2091,7 @@
 
       <div class="bc-section">
         <div class="bc-sec-title">1. Đặt cọc, thanh toán/Deposit, Payment:</div>
-        <p class="bc-p">Quý khách hàng vui lòng thanh toán tiền đặt cọc phòng khi nhận được Xác nhận đặt phòng ngày ${escapeHtml(data.issueDateVN)}. Đề nghị thanh toán 100% giá trị phòng trước khi nhận phòng tại khách sạn/Please settle all amount of room rates before arrival date.</p>
+        <p class="bc-p">Quý khách hàng vui lòng thanh toán tiền đặt cọc phòng khi nhận được Xác nhận đặt phòng ngày ${escapeHtml(data.issueDateVN)}. Đề nghị thanh toán 100% giá trị phòng 5 ngày trước khi nhận phòng tại khách sạn/Please settle all amount of room rates before arrival date.</p>
         <table class="bc-bank-table">
           <tr>
             <td style="width:28%;">- Ngân hàng (Bank):</td>
@@ -2096,15 +2108,15 @@
             <td class="bc-red"><strong>${escapeHtml(data.transferNote)}</strong></td>
           </tr>
         </table>
-        <p class="bc-p bc-red"><strong><i>* Sau 01 ngày kể từ ngày xác nhận đặt phòng Quý khách chưa hoàn tất thanh toán tiền đặt cọc, DVM Hotel xin phép không xếp phòng theo Xác nhận đặt phòng đã gửi!</i></strong></p>
+        <p class="bc-p bc-red"><strong>* Sau 03 ngày kể từ ngày xác nhận đặt phòng Quý khách chưa hoàn tất thanh toán tiền đặt cọc, DVM Hotel xin phép không xếp phòng theo Xác nhận đặt phòng đã gửi!</strong></p>
       </div>
 
       <div class="bc-section">
         <div class="bc-sec-title">2. Giá phòng bao gồm/Room rate includes:</div>
         <p class="bc-p">- ${escapeHtml(vatClause)}</p>
         <p class="bc-p">- Miễn phí: (i) Nước chào mừng khi làm thủ tục nhận phòng/Welcome drink upon check-in. (ii) Hỗ trợ ăn sáng, 2 chai nước lọc, trà hoặc cà phê mỗi ngày/Daily complimentary breakfast, 2 bottles of mineral water, tea or coffee.</p>
-        <p class="bc-p">- Miễn phí tiền phòng và ăn sáng cho trẻ em dưới 6 tuổi lưu trú cùng bố mẹ, tối đa 1 trẻ/phòng - không đặt thêm giường phụ/Free accomodation and breakfast for children under 6 years old sharing with parents, maximum 1 children/room.- No extra bed required.</p>
-        <p class="bc-p">- Thu phí 100.000 VNĐ cho Trẻ em từ 6 tuổi đến 12 tuổi lưu trú cùng bố mẹ, tối đa 1 trẻ/phòng - không đặt thêm giường phụ/Fee of 100.000 VND for Children from 6 years old to 12 years old staying with parents, maximum 1 child/room - no extra bed required</p>
+        <p class="bc-p">- Miễn phí tiền phòng và ăn sáng cho trẻ em dưới 5 tuổi lưu trú cùng bố mẹ, tối đa 1 trẻ/phòng - không đặt thêm giường phụ/Free accomodation and breakfast for children under 5 years old sharing with parents, maximum 1 children/room.- No extra bed required.</p>
+        <p class="bc-p">- Thu phí 250.000 VNĐ cho Trẻ em từ 5 tuổi đến 10 tuổi lưu trú cùng bố mẹ, tối đa 1 trẻ/phòng - không đặt thêm giường phụ/Fee of 250.000 VND for Children from 5 years old to 10 years old staying with parents, maximum 1 child/room - no extra bed required</p>
       </div>
 
       <div class="bc-section">
@@ -2133,13 +2145,13 @@
 <style>
   @page { size: A4 portrait; margin: 7mm 9mm; }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 14px; background: #f3f4f6; font-family: "Times New Roman", Times, Georgia, serif; color: #111; }
+  body { margin: 0; padding: 14px; background: #f3f4f6; font-family: "Times New Roman", Times, Georgia, serif; color: #000; }
   .bc-standalone-bar { max-width: 210mm; margin: 0 auto 10px; display: flex; justify-content: flex-end; gap: 8px; }
   .bc-standalone-btn { padding: 8px 14px; border-radius: 6px; border: 0; background: #1d4ed8; color: #fff; font-weight: 700; cursor: pointer; font-family: system-ui, sans-serif; }
   .bc-sheet { width: 100%; max-width: 210mm; margin: 0 auto; background: #fff; padding: 8mm 10mm; font-family: "Times New Roman", Times, Georgia, serif; font-size: 9.3pt; line-height: 1.24; color: #000; box-shadow: 0 2px 12px rgba(0,0,0,0.12); }
   .bc-top-head { max-width: 68%; }
-  .bc-hotel-brand { text-align: center; color: #c00000; font-weight: 700; font-size: 10.8pt; letter-spacing: 0.2px; }
-  .bc-hotel-stars { text-align: center; color: #c00000; font-weight: 700; font-size: 9.2pt; margin-bottom: 2px; }
+  .bc-hotel-brand { text-align: center; color: #e60000; font-weight: 700; font-size: 10.8pt; letter-spacing: 0.2px; }
+  .bc-hotel-stars { text-align: center; color: #e60000; font-weight: 700; font-size: 9.2pt; margin-bottom: 2px; }
   .bc-hotel-line { font-size: 8.8pt; line-height: 1.24; }
   .bc-date-line { text-align: right; font-style: italic; font-size: 9pt; margin: 1px 0 3px; }
   .bc-doc-title { text-align: center; font-weight: 700; font-size: 10.8pt; margin: 1px 0 4px; }
@@ -2165,7 +2177,7 @@
   .bc-p { margin: 1.2px 0; text-align: justify; }
   .bc-bank-table { width: 100%; border-collapse: collapse; margin: 2px 0; font-size: 9pt; }
   .bc-bank-table td { padding: 1px 4px; vertical-align: top; }
-  .bc-red { color: #c00000; }
+  .bc-red { color: #e60000; }
   .bc-footer-sign { margin-top: 6px; text-align: center; width: 42%; margin-left: auto; font-size: 9.5pt; line-height: 1.28; }
   @media print {
     body { background: #fff; padding: 0; }
@@ -2193,7 +2205,7 @@
         <td style="text-align:center;">${r.stt}</td>
         <td style="text-align:center; mso-number-format:'\\@';">${txt(r.arrivalVN)}</td>
         <td style="text-align:center; mso-number-format:'\\@';">${txt(r.departureVN)}</td>
-        <td>${txt(r.roomCategory)}</td>
+        <td style="text-align:center;">${txt(r.roomCategory)}</td>
         <td style="text-align:center;">${r.noOfRooms === "" ? "" : r.noOfRooms}</td>
         <td style="text-align:center;">${r.noOfNights}</td>
         <td style="text-align:center;">${r.noOfPax}</td>
@@ -2201,50 +2213,69 @@
         <td style="text-align:right; mso-number-format:'#,##0';">${num(r.totalAmount)}</td>
       </tr>`).join("");
 
+    const vatClause = data.vatExcluded
+      ? "Giá phòng chưa bao gồm VAT, đã bao gồm phí phục vụ/ Rates excludes VAT, includes service charge."
+      : "Giá phòng đã bao gồm VAT, đã bao gồm phí phục vụ/ Rates includes VAT, include service charge.";
+
+    const excelVatRow = Number(data.vatAmount) > 0
+      ? `<tr class="sum-row">
+        <td></td>
+        <td colspan="3" style="text-align:center; font-style:italic;">Tax VAT/ VAT</td>
+        <td style="text-align:center; font-style:italic;">${data.vatPercent}%</td>
+        <td></td><td></td><td></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.vatAmount)}</td>
+      </tr>`
+      : "";
+
     return `\uFEFF<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
 <head>
 <meta charset="UTF-8" />
 <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>XacNhanDatPhong</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
 <style>
-  body { font-family: "Times New Roman", serif; font-size: 11pt; color: #111; }
+  body { font-family: "Times New Roman", serif; font-size: 11pt; color: #000; }
   table { border-collapse: collapse; width: 100%; }
-  td, th { padding: 5px 7px; vertical-align: middle; }
-  .grid td, .grid th { border: 1px solid #333; }
-  .grid th { background: #f3ece1; font-weight: bold; text-align: center; }
-  .title { font-size: 15pt; font-weight: bold; text-align: center; color: #6B2D1F; }
-  .sub { font-size: 10.5pt; text-align: center; }
-  .sum-row td { background: #faf6f0; font-weight: bold; }
-  .left-row td { background: #fef3c7; font-weight: bold; color: #92400e; }
+  td, th { padding: 4px 6px; vertical-align: middle; }
+  .grid td, .grid th { border: 1px solid #000; }
+  .grid th { background: #ffc000; font-weight: bold; text-align: center; }
+  .brand { font-size: 13pt; font-weight: bold; text-align: center; color: #e60000; }
+  .title { font-size: 13pt; font-weight: bold; text-align: center; color: #000; }
+  .sum-row td { background: #e2efda; }
+  .left-row td { background: #ffc000; font-weight: bold; color: #000; }
+  .red { color: #e60000; font-weight: bold; }
 </style>
 </head>
 <body>
   <table>
-    <tr><td colspan="9" class="title">DONGVAN VILLE DU H'MONG HOTEL</td></tr>
-    <tr><td colspan="9" class="sub">Địa chỉ: Tổ 5, xã Đồng Văn, tỉnh Tuyên Quang | Tel: 0219.3856885 | Email: Dongvanvilleduhmong@gmail.com</td></tr>
-    <tr><td colspan="9" style="text-align:right; font-style:italic;">Ngày lập phiếu: ${txt(data.issueDateVN)}</td></tr>
-    <tr><td colspan="9" class="title" style="padding:10px 0;">XÁC NHẬN ĐẶT PHÒNG (BOOKING CONFIRMATION)</td></tr>
+    <tr><td colspan="5" class="brand">DONGVAN VILLE DU H'MONG HOTEL</td><td colspan="4"></td></tr>
+    <tr><td colspan="5" class="brand">------***------</td><td colspan="4"></td></tr>
+    <tr><td colspan="9"><strong>Địa chỉ (Address):</strong> Tổ 5, xã Đồng Văn, tỉnh Tuyên Quang/Group 5, Dong Van Town, Tuyen Quang Province</td></tr>
+    <tr><td colspan="3"><strong>Điện thoại (Tel):</strong> 0219.3856885</td><td colspan="6"><strong>Email:</strong> Dongvanvilleduhmong@gmail.com</td></tr>
+    <tr><td colspan="9" style="text-align:right; font-style:italic;">Hà Nội, ngày &nbsp;&nbsp;${txt(data.issueDateVN)}</td></tr>
+    <tr><td colspan="9" class="title">XÁC NHẬN ĐẶT PHÒNG (BOOKING CONFIRMATION)</td></tr>
     <tr>
-      <td colspan="2"><strong>Người nhận (Guest):</strong></td>
+      <td colspan="2">Người nhận:</td>
       <td colspan="3"><strong>${txt(data.recipientName)}</strong></td>
-      <td colspan="2"><strong>Người gửi (Sender):</strong></td>
-      <td colspan="2">${txt(data.senderName)}</td>
+      <td colspan="4">Người gửi: <strong>${txt(data.senderName)}</strong></td>
     </tr>
     <tr>
-      <td colspan="2"><strong>Số điện thoại khách (Tel):</strong></td>
-      <td colspan="3" style="mso-number-format:'\\@'; font-weight:bold;">${txt(data.recipientPhone || "—")}</td>
-      <td colspan="2"><strong>Điện thoại khách sạn:</strong></td>
-      <td colspan="2" style="mso-number-format:'\\@';">0912122721 - 0912251169</td>
-    </tr>
-    <tr>
-      <td colspan="2"><strong>Đơn vị / Nguồn:</strong></td>
+      <td colspan="2">Đơn vị:</td>
       <td colspan="3">${txt(data.unitName)}</td>
-      <td colspan="2"><strong>Email khách sạn:</strong></td>
-      <td colspan="2">Dongvanvilleduhmong@gmail.com</td>
+      <td colspan="4" style="mso-number-format:'\\@';">Điện thoại: 0912122721 - 0912251169</td>
     </tr>
     <tr>
-      <td colspan="2"><strong>Mã số đặt phòng / Code:</strong></td>
-      <td colspan="7" style="mso-number-format:'\\@'; font-weight:bold;">${txt(data.bookingCode)}</td>
+      <td colspan="2">Mã số đặt phòng/Code:</td>
+      <td colspan="3" style="mso-number-format:'\\@';">${txt(data.bookingCode)}</td>
+      <td colspan="4">Email: Dongvanvilleduhmong@gmail.com</td>
     </tr>
+    <tr>
+      <td colspan="2">Số điện thoại khách:</td>
+      <td colspan="3" style="mso-number-format:'\\@'; font-weight:bold;">${txt(data.recipientPhone || "—")}</td>
+      <td colspan="4">${data.depositDueDateVN ? `Hạn đặt cọc: <span class="red">${txt(data.depositDueDateVN)}</span>` : ""}</td>
+    </tr>
+    <tr><td colspan="9" style="text-align:center; font-weight:bold;">LỜI CHÀO NỒNG NHIỆT NHẤT TỪ DONGVAN VILLE DU H'MONG HOTEL</td></tr>
+    <tr><td colspan="9" style="text-align:center; font-style:italic;">WARMEST GREETINGS FROM DONGVAN VILLE DU H'MONG HOTEL</td></tr>
+    <tr><td colspan="9"><strong>Kính gửi: &nbsp;${txt(data.recipientName)}</strong></td></tr>
+    <tr><td colspan="9">Xin chân thành cảm ơn sự quan tâm của Quý khách đến với DongVan Ville Du H'Mong Hotel. Chúng tôi xin xác nhận đặt phòng của Quý đơn vị như sau/We sincerely thank you for your interest in DongVan Ville Du H'Mong Hotel. We are to confirm your reservation as below:</td></tr>
     <tr><td colspan="9" style="text-align:right; font-style:italic;">ĐVT: VNĐ</td></tr>
   </table>
 
@@ -2252,57 +2283,76 @@
     <thead>
       <tr>
         <th>STT</th>
-        <th>Ngày đến<br/>Arrival</th>
-        <th>Ngày đi<br/>Departure</th>
-        <th>Loại phòng<br/>Room category</th>
-        <th>Số lượng<br/>Rooms</th>
-        <th>Số đêm<br/>Nights</th>
-        <th>Số khách<br/>Pax</th>
-        <th>Đơn giá<br/>Rate</th>
-        <th>Thành tiền<br/>Total</th>
+        <th>Arrival date<br/><i>Ngày đến</i></th>
+        <th>Departure date<br/><i>Ngày đi</i></th>
+        <th>Room category<br/><i>Loại phòng</i></th>
+        <th>No of rooms<br/><i>Số lượng</i></th>
+        <th>No of nights<br/><i>Số đêm</i></th>
+        <th>No of pax<br/><i>Số khách</i></th>
+        <th>Room rate<br/><i>Đơn giá</i></th>
+        <th>Total amount<br/><i>Thành tiền</i></th>
       </tr>
     </thead>
     <tbody>
       ${rowsHtml}
       <tr class="sum-row">
-        <td colspan="4" style="text-align:center;">Tổng trước thuế / Subtotal</td>
-        <td style="text-align:center;">${data.totalRooms || ""}</td>
         <td></td>
-        <td style="text-align:center;">${data.totalPax}</td>
+        <td colspan="3" style="text-align:center; font-weight:bold; font-style:italic;">Total amount/ Tổng</td>
+        <td style="text-align:center; font-style:italic;">${data.totalRooms || ""}</td>
         <td></td>
-        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.subtotalAmount)}</td>
-      </tr>
-      <tr>
-        <td colspan="4" style="text-align:center;">Chiết khấu / Discount (${data.discountPercent}%)</td>
-        <td colspan="4"></td>
-        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.discountAmount)}</td>
-      </tr>
-      <tr>
-        <td colspan="4" style="text-align:center;">Thuế VAT (${data.vatPercent}%)</td>
-        <td colspan="4"></td>
-        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.vatAmount)}</td>
+        <td style="text-align:center; font-style:italic;">${data.totalPax}</td>
+        <td></td>
+        <td style="text-align:right; font-weight:bold; font-style:italic; mso-number-format:'#,##0';">${num(data.subtotalAmount)}</td>
       </tr>
       <tr class="sum-row">
-        <td colspan="4" style="text-align:center;">Tổng thanh toán / Grand Total</td>
-        <td colspan="4"></td>
+        <td></td>
+        <td colspan="3" style="text-align:center; font-style:italic;">Discount/ Chiết khấu</td>
+        <td style="text-align:center; font-style:italic;">${data.discountPercent}%</td>
+        <td></td><td></td><td></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.discountAmount)}</td>
+      </tr>
+      ${excelVatRow}
+      <tr class="sum-row">
+        <td></td>
+        <td colspan="3" style="text-align:center;">Total amount/ Tổng</td>
+        <td></td><td></td><td></td><td></td>
         <td style="text-align:right; mso-number-format:'#,##0';">${num(data.grandTotal)}</td>
       </tr>
-      <tr>
-        <td colspan="4" style="text-align:center;">Đã đặt cọc / Deposit (${data.depositPercent}%)</td>
-        <td colspan="4"></td>
+      <tr class="sum-row">
+        <td></td>
+        <td colspan="3" style="text-align:center; font-style:italic;">Deposit/ Đặt cọc</td>
+        <td style="text-align:center; font-style:italic;">${data.depositPercent}%</td>
+        <td></td><td></td><td></td>
         <td style="text-align:right; mso-number-format:'#,##0';">${num(data.depositAmount)}</td>
       </tr>
       <tr class="left-row">
-        <td colspan="4" style="text-align:center;">Còn phải thanh toán / Payment Left</td>
-        <td colspan="4"></td>
+        <td></td>
+        <td colspan="3" style="text-align:center;">Payment left/ Còn phải thanh toán</td>
+        <td></td><td></td><td></td><td></td>
         <td style="text-align:right; mso-number-format:'#,##0';">${num(data.paymentLeft)}</td>
       </tr>
     </tbody>
   </table>
 
-  <table style="margin-top:10px;">
-    <tr><td colspan="9"><strong>Thông tin chuyển khoản BIDV:</strong> Công ty cổ phần phát triển đầu tư ABT Việt Nam | STK: <strong style="mso-number-format:'\\@';">8695558888</strong> | Nội dung CK: <strong>${txt(data.transferNote)}</strong></td></tr>
-    <tr><td colspan="9"><strong>Giờ nhận/trả phòng:</strong> Nhận phòng sau 14:00 • Trả phòng trước 12:00 • Bao gồm Buffet sáng Tầng 5 (06:30 – 09:30)</td></tr>
+  <table style="margin-top:8px;">
+    <tr><td colspan="9"><strong>1. Đặt cọc, thanh toán/Deposit, Payment:</strong></td></tr>
+    <tr><td colspan="9">Quý khách hàng vui lòng thanh toán tiền đặt cọc phòng khi nhận được Xác nhận đặt phòng ngày ${txt(data.issueDateVN)}. Đề nghị thanh toán 100% giá trị phòng 5 ngày trước khi nhận phòng tại khách sạn/Please settle all amount of room rates before arrival date.</td></tr>
+    <tr><td colspan="3">- Ngân hàng (Bank):</td><td colspan="6">Ngân hàng Thương mại Cổ phần Đầu tư và Phát triển Việt Nam (BIDV)</td></tr>
+    <tr><td colspan="3">- Chủ tài khoản (Account holder):</td><td colspan="6" class="red">Công ty cổ phần phát triển đầu tư ABT Việt Nam</td></tr>
+    <tr><td colspan="3">- Số tài khoản (Account number):</td><td colspan="2" class="red" style="mso-number-format:'\\@';">8695558888</td><td colspan="2">- Nội dung CK:</td><td colspan="2" class="red">${txt(data.transferNote)}</td></tr>
+    <tr><td colspan="9" class="red">* Sau 03 ngày kể từ ngày xác nhận đặt phòng Quý khách chưa hoàn tất thanh toán tiền đặt cọc, DVM Hotel xin phép không xếp phòng theo Xác nhận đặt phòng đã gửi!</td></tr>
+    <tr><td colspan="9"><strong>2. Giá phòng bao gồm/Room rate includes:</strong></td></tr>
+    <tr><td colspan="9">- ${txt(vatClause)}</td></tr>
+    <tr><td colspan="9">- Miễn phí: (i) Nước chào mừng khi làm thủ tục nhận phòng/Welcome drink upon check-in. (ii) Hỗ trợ ăn sáng, 2 chai nước lọc, trà hoặc cà phê mỗi ngày/Daily complimentary breakfast, 2 bottles of mineral water, tea or coffee.</td></tr>
+    <tr><td colspan="9">- Miễn phí tiền phòng và ăn sáng cho trẻ em dưới 5 tuổi lưu trú cùng bố mẹ, tối đa 1 trẻ/phòng - không đặt thêm giường phụ/Free accomodation and breakfast for children under 5 years old sharing with parents, maximum 1 children/room.- No extra bed required.</td></tr>
+    <tr><td colspan="9">- Thu phí 250.000 VNĐ cho Trẻ em từ 5 tuổi đến 10 tuổi lưu trú cùng bố mẹ, tối đa 1 trẻ/phòng - không đặt thêm giường phụ/Fee of 250.000 VND for Children from 5 years old to 10 years old staying with parents, maximum 1 child/room - no extra bed required</td></tr>
+    <tr><td colspan="9"><strong>3. Lưu ý/Remarks:</strong></td></tr>
+    <tr><td colspan="9">- Lễ tân Khách sạn: 0972647172 - 0219.3856885</td></tr>
+    <tr><td colspan="9">- Thời gian nhận phòng là 14:00pm và thời gian trả phòng là 12:00pm/Kindly note that the check-in time is 14:00pm and check-out time is 12:00pm.</td></tr>
+    <tr><td colspan="9">- Thời gian ăn sáng tại Tầng 5 từ 6:30am đến 9:00am/Breakfast time is from 6:30am to 9:00am (on 5 Floor).</td></tr>
+    <tr><td colspan="9">- Hủy phòng: Báo hủy 40 ngày trước ngày check in: Miễn phí; Báo hủy từ 20 đến 40 ngày trước ngày check in: Phí hủy bằng 50% giá phòng hủy; Báo hủy trước 20 ngày checkin: Phí hủy bằng 100% giá phòng hủy.</td></tr>
+    <tr><td colspan="5"></td><td colspan="4" class="brand">DONGVAN VILLE DU H'MONG HOTEL</td></tr>
+    <tr><td colspan="5"></td><td colspan="4" style="text-align:center; font-weight:bold;">Rất hân hạnh được chào đón Quý khách!</td></tr>
   </table>
 </body>
 </html>`;

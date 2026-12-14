@@ -43,13 +43,13 @@
   } = Core;
 
   const ROOM_CATEGORIES = [
-    { key: "Double|View thung lũng", type: "Double", view: "View thung lũng", label: "Double • View thung lũng (1 giường đôi)", shortLabel: "Double Thung lũng", defaultRate: 1200000, defaultPax: 2 },
-    { key: "Double|View núi", type: "Double", view: "View núi", label: "Double • View núi (1 giường đôi)", shortLabel: "Double Núi", defaultRate: 1000000, defaultPax: 2 },
-    { key: "Twins|View thung lũng", type: "Twins", view: "View thung lũng", label: "Twins • View thung lũng (2 giường đơn)", shortLabel: "Twins Thung lũng", defaultRate: 1200000, defaultPax: 2 },
-    { key: "Twins|View núi", type: "Twins", view: "View núi", label: "Twins • View núi (2 giường đơn)", shortLabel: "Twins Núi", defaultRate: 1000000, defaultPax: 2 },
-    { key: "Triple|View núi", type: "Triple", view: "View núi", label: "Triple • View núi (3 giường đơn)", shortLabel: "Triple Núi", defaultRate: 1500000, defaultPax: 3 },
-    { key: "Family|View thung lũng", type: "Family", view: "View thung lũng", label: "Family • View thung lũng (1 đôi + 1 đơn)", shortLabel: "Family Thung lũng", defaultRate: 1600000, defaultPax: 3 },
-    { key: "Family|View núi", type: "Family", view: "View núi", label: "Family • View núi (1 đôi + 1 đơn)", shortLabel: "Family Núi", defaultRate: 1400000, defaultPax: 3 }
+    { key: "Double|View thung lũng", type: "Double", view: "View thung lũng", confirmName: "Double with balcony", label: "Double with balcony — View thung lũng (1 giường đôi)", shortLabel: "Double with balcony", defaultRate: 1200000, defaultPax: 2 },
+    { key: "Double|View núi", type: "Double", view: "View núi", confirmName: "Double with garden view", label: "Double with garden view — View núi (1 giường đôi)", shortLabel: "Double with garden view", defaultRate: 1150000, defaultPax: 2 },
+    { key: "Twins|View thung lũng", type: "Twins", view: "View thung lũng", confirmName: "Twin with balcony", label: "Twin with balcony — View thung lũng (2 giường đơn)", shortLabel: "Twin with balcony", defaultRate: 1200000, defaultPax: 2 },
+    { key: "Twins|View núi", type: "Twins", view: "View núi", confirmName: "Twin with garden view", label: "Twin with garden view — View núi (2 giường đơn)", shortLabel: "Twin with garden view", defaultRate: 1150000, defaultPax: 2 },
+    { key: "Family|View thung lũng", type: "Family", view: "View thung lũng", confirmName: "Family with balcony", label: "Family with balcony — View thung lũng (1 đôi + 1 đơn)", shortLabel: "Family with balcony", defaultRate: 1250000, defaultPax: 3 },
+    { key: "Family|View núi", type: "Family", view: "View núi", confirmName: "Family with garden view", label: "Family with garden view — View núi (1 đôi + 1 đơn)", shortLabel: "Family with garden view", defaultRate: 1090000, defaultPax: 3 },
+    { key: "Triple|View núi", type: "Triple", view: "View núi", confirmName: "Trip room garden view", label: "Trip room garden view — View núi (3 giường đơn)", shortLabel: "Trip room garden view", defaultRate: 1450000, defaultPax: 3 }
   ];
 
   const CAT_BY_KEY = Object.fromEntries(ROOM_CATEGORIES.map((c) => [c.key, c]));
@@ -165,11 +165,11 @@
     if ($("bch-booking-code")) $("bch-booking-code").value = (prefill && prefill.bookingCode) || generateAutoBookingCode(uiState.channelKey);
     if ($("bch-confirmed-by")) $("bch-confirmed-by").value = (prefill && prefill.confirmedBy) || "";
     if ($("bch-discount")) $("bch-discount").value = "0";
-    if ($("bch-vat")) $("bch-vat").value = "0";
+    if ($("bch-vat")) $("bch-vat").value = "included";
     if ($("bch-extrabed-qty")) $("bch-extrabed-qty").value = "0";
-    if ($("bch-extrabed-rate")) $("bch-extrabed-rate").value = "250.000";
+    if ($("bch-extrabed-rate")) $("bch-extrabed-rate").value = "350.000";
     if ($("bch-paid-amount")) $("bch-paid-amount").value = "";
-    if ($("bch-deposit-due")) $("bch-deposit-due").value = addDaysISO(today, 1);
+    if ($("bch-deposit-due")) $("bch-deposit-due").value = addDaysISO(today, 3);
     if ($("bch-cancel-dispute")) $("bch-cancel-dispute").checked = false;
     if ($("bch-cancel-note")) $("bch-cancel-note").value = "";
     if ($("bch-notes")) $("bch-notes").value = "";
@@ -334,7 +334,9 @@
     const confirmedBy = (($("bch-confirmed-by") && $("bch-confirmed-by").value) || "").trim();
     const notes = (($("bch-notes") && $("bch-notes").value) || "").trim();
     const discountPercent = Math.min(100, Math.max(0, Number($("bch-discount") && $("bch-discount").value) || 0));
-    const vatPercent = Number($("bch-vat") && $("bch-vat").value) === 8 ? 8 : 0;
+    const vatRaw = ($("bch-vat") && $("bch-vat").value) || "included";
+    const vatPercent = vatRaw === "8" ? 8 : 0;
+    const vatExcluded = vatRaw === "excluded";
     const extraBedQty = Math.max(0, parseInt($("bch-extrabed-qty") && $("bch-extrabed-qty").value, 10) || 0);
     const extraBedRate = parseVND($("bch-extrabed-rate") && $("bch-extrabed-rate").value);
     const depositDueDate = uiState.payMode === "waiting_deposit"
@@ -368,7 +370,7 @@
         checkout,
         arrivalVN: formatDateVN(checkin),
         departureVN: formatDateVN(checkout),
-        roomCategory: `${cat.type} (${cat.view})`,
+        roomCategory: cat.confirmName || `${cat.type} (${cat.view})`,
         noOfRooms: qty,
         noOfNights: nights,
         noOfPax: pax,
@@ -385,8 +387,8 @@
         checkout,
         arrivalVN: formatDateVN(checkin),
         departureVN: formatDateVN(checkout),
-        roomCategory: "Extra Bed (Giường phụ)",
-        noOfRooms: extraBedQty,
+        roomCategory: "Extra Bed",
+        noOfRooms: "",
         noOfNights: nights,
         noOfPax: extraBedQty,
         roomRate: extraBedRate,
@@ -425,7 +427,16 @@
       today
     );
 
-    const unitName = tourName || (uiState.channelKey === "walkin" ? "Khách lẻ" : sourceName);
+    const unitName = tourName || (uiState.channelKey === "walkin" ? "" : sourceName);
+    const femaleConfirmers = ["Ngọc", "Tường Vi", "Lan Anh"];
+    const maleConfirmers = ["Trần Minh", "Trần Bình"];
+    const senderName = !confirmedBy
+      ? "Mr. Trần Minh"
+      : femaleConfirmers.includes(confirmedBy)
+        ? `Ms. ${confirmedBy}`
+        : maleConfirmers.includes(confirmedBy)
+          ? `Mr. ${confirmedBy}`
+          : confirmedBy;
 
     return {
       issueDateISO: today,
@@ -433,7 +444,7 @@
       checkin,
       checkout,
       nights,
-      recipientName: guestName || "Quý khách",
+      recipientName: guestName || "Ms",
       guestName,
       recipientPhone: phone,
       phone,
@@ -444,7 +455,7 @@
       sourceName,
       bookingCode: bookingCode || generateAutoBookingCode(uiState.channelKey),
       transferNote: bookingCode || guestName || "DAT PHONG",
-      senderName: confirmedBy ? `Ms/Mr ${confirmedBy}` : "Lễ tân Dongvan Hotel",
+      senderName,
       confirmedBy,
       depositDueDate,
       depositDueDateVN: depositDueDate ? formatDateVN(depositDueDate) : "",
@@ -463,6 +474,7 @@
       discountPercent,
       discountAmount,
       vatPercent,
+      vatExcluded,
       vatAmount,
       grandTotal,
       depositPercent,
