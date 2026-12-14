@@ -20,6 +20,10 @@
     MAX_CONFIRMATION_PDF_BYTES,
     ROOMS,
     ROOM_SECTIONS,
+    ROOM_CATEGORY_SECTIONS,
+    getSortedRoomsForCategorySection,
+    CALENDAR_STATUS_LEGEND,
+    getBookingCalendarStatus,
     DORM_SLOTS,
     CHANNELS,
     CODE_PLACEHOLDERS,
@@ -114,7 +118,7 @@
     lastKnownTodayISO: getTodayISO(),
     bookings: [],
     collapsedFloors: {},
-    filters: { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all" },
+    filters: { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all", status: "all" },
     activeChannelKey: "booking",
     activePayStatus: "deposit",
     activeInitialFundId: "",
@@ -145,7 +149,7 @@
   }
 
   function hasActiveBookingFilters() {
-    return !!(state.filters.search || state.filters.payment !== "all" || state.filters.channel !== "all");
+    return !!(state.filters.search || state.filters.payment !== "all" || state.filters.channel !== "all" || state.filters.status !== "all");
   }
 
   function getEffectiveRemaining(booking) {
@@ -157,8 +161,13 @@
   }
 
   function matchesBookingFilter(booking) {
-    const { search, payment, channel } = state.filters;
+    const { search, payment, channel, status } = state.filters;
     if (channel !== "all" && booking.channelKey !== channel) return false;
+    if (status !== "all") {
+      const grp = booking.bookingCode && state.lastGroupMap ? state.lastGroupMap.get(normalizeGroupCode(booking.bookingCode)) : null;
+      const st = getBookingCalendarStatus(booking, grp, getVietnamTodayISO());
+      if (st.key !== status) return false;
+    }
     const effRem = getEffectiveRemaining(booking);
     if (payment === "debt" && effRem <= 0) return false;
     if (payment === "paid" && effRem > 0) return false;
@@ -217,6 +226,10 @@
 
   function renderFilterNotice() {
     const parts = [];
+    if (state.filters.status !== "all") {
+      const st = CALENDAR_STATUS_LEGEND.find((s) => s.key === state.filters.status);
+      parts.push(`Trạng thái: ${st ? st.label : state.filters.status}`);
+    }
     if (state.filters.channel !== "all") {
       const ch = CHANNELS.find((c) => c.key === state.filters.channel);
       parts.push(`Nguồn: ${ch ? ch.label : state.filters.channel}`);
@@ -233,7 +246,21 @@
   }
 
   function renderLegend() {
-    $("legend-strip").innerHTML = CHANNELS.map((ch) => {
+    const statusBar = $("status-legend-bar");
+    if (statusBar && Array.isArray(CALENDAR_STATUS_LEGEND)) {
+      const titleHtml = `<span class="status-legend-title">Chú thích màu:</span>`;
+      const pillsHtml = CALENDAR_STATUS_LEGEND.map((st) => {
+        const active = state.filters.status === st.key;
+        const dimmed = state.filters.status !== "all" && !active;
+        return `<button type="button" class="status-legend-pill ${st.cssClass} ${active ? "active" : ""} ${dimmed ? "dimmed" : ""}" data-status-filter="${st.key}" title="${escapeHtml(st.desc)} — Nhấn để lọc trên lịch">
+          <span class="status-legend-dot" style="background:${st.dotHex};"></span>
+          <span>${escapeHtml(st.label)}</span>
+        </button>`;
+      }).join("");
+      statusBar.innerHTML = titleHtml + pillsHtml;
+    }
+
+    $("legend-strip").innerHTML = `<span class="legend-strip-title">Nguồn:</span>` + CHANNELS.map((ch) => {
       const active = state.filters.channel === ch.key;
       const dimmed = state.filters.channel !== "all" && !active;
       return `<button type="button" class="legend-pill ${dimmed ? "dimmed" : ""}" data-channel="${ch.key}" style="background:${ch.bgVar}; color:${ch.fgVar}; border-color:${active ? ch.colorVar : "transparent"};">
@@ -515,22 +542,30 @@
     const roomBlocksByCell = typeof getRoomBlocksByCell === "function" ? getRoomBlocksByCell(roomBlocks, state.year, state.month) : new Map();
     const bodyParts = [];
 
-    ROOM_SECTIONS.forEach((section) => {
-      const sectionRooms = filteredRooms.filter((r) => (section.isDorm ? r.isDorm : (!r.isDorm && r.floor === section.floor)));
+    const todayVN = getVietnamTodayISO();
+
+    ROOM_CATEGORY_SECTIONS.forEach((section) => {
+      const sectionRooms = getSortedRoomsForCategorySection(filteredRooms, section);
       if (sectionRooms.length === 0) return;
 
       const isCollapsed = !!state.collapsedFloors[section.key];
+      const valleyCnt = sectionRooms.filter((r) => !r.isDorm && String(r.view || "").toLowerCase().includes("thung")).length;
+      const mountainCnt = sectionRooms.filter((r) => !r.isDorm && String(r.view || "").toLowerCase().includes("núi")).length;
+      const viewBreakdown = section.isDorm
+        ? "HDV & Lái xe"
+        : [valleyCnt ? `${valleyCnt} Thung lũng` : "", mountainCnt ? `${mountainCnt} Núi` : ""].filter(Boolean).join(" • ");
       const sectionTitle = section.isDorm
-        ? "Dorm (8 chỗ)"
-        : `Tầng ${section.floor} (${sectionRooms.length} phòng ngủ)`;
+        ? "Dorm nội bộ (8 chỗ)"
+        : `${section.shortLabel} (${sectionRooms.length} phòng)`;
 
-      bodyParts.push(`<tr class="floor-row ${section.isDorm ? "is-dorm-section" : ""}" data-section-key="${section.key}">
+      bodyParts.push(`<tr class="floor-row is-category-section cat-${escapeHtml(section.type)} ${section.isDorm ? "is-dorm-section" : ""}" data-section-key="${section.key}">
         <td class="floor-sticky">
           <div class="floor-row-inner floor-label-inner" style="justify-content:space-between; gap:6px;">
             <button type="button" class="floor-toggle" data-floor-toggle="${section.key}" style="white-space:nowrap;">
               <span>${isCollapsed ? "▸" : "▾"}</span>
               <span>${escapeHtml(sectionTitle)}</span>
             </button>
+            <span class="cat-view-summary">${escapeHtml(viewBreakdown)}</span>
           </div>
         </td>
         <td colspan="${daysCount}"></td>
@@ -565,14 +600,19 @@
           }
         }
 
+        const isValley = !room.isDorm && String(room.view || "").toLowerCase().includes("thung");
+        const viewBadgeHtml = room.isDorm
+          ? `<span class="room-view-badge is-dorm">🛏️ 8 chỗ • T1</span>`
+          : `<span class="room-view-badge ${isValley ? "is-valley" : "is-mountain"}" title="${escapeHtml(room.view)} • Tầng ${room.floor}">${isValley ? "🌄 Thung lũng" : "🏔 Núi"}</span><span class="room-floor-note">T${room.floor}</span>`;
+
         bodyParts.push(`<tr class="room-row" data-room-id="${room.id}">
           <td class="room-cell">
             <div class="room-top">
               <span class="room-number">${escapeHtml(room.name)}</span>
-              <span class="room-type-tag type-${room.type}">${escapeHtml(room.type)}</span>
+              <div class="room-top-tags">${viewBadgeHtml}</div>
             </div>
-            <div class="room-meta" title="${escapeHtml(room.view)} • ${escapeHtml(room.bedInfo)}">
-              ${escapeHtml(room.view)} • ${escapeHtml(room.bedInfo)}
+            <div class="room-meta" title="${escapeHtml(room.type)} • ${escapeHtml(room.view)} • ${escapeHtml(room.bedInfo)} • Tầng ${room.floor}">
+              ${escapeHtml(room.type)} • ${escapeHtml(room.bedInfo)}
             </div>
             ${opsHtml}
           </td>`);
@@ -655,11 +695,31 @@
             else if (hasPrev && !hasNext) segCls = "seg-end";
 
             const chKey = bk.channelKey || detectChannelKey(bk.sourceName);
+            const chMeta = CHANNELS.find((c) => c.key === chKey);
             const showLabel = !hasPrev;
             const shortSource = String(bk.sourceName || "").replace(/\.com$/i, "");
             const shortGuest = String(bk.guestName || "").split(" ").slice(-2).join(" ");
             const groupInfo = bk.bookingCode ? groupMap.get(normalizeGroupCode(bk.bookingCode)) : null;
+            const calStatus = getBookingCalendarStatus(bk, groupInfo, todayVN);
             const payBadge = groupInfo ? getGroupCellPaymentBadge(groupInfo) : getCellPaymentBadge(bk);
+
+            let statusBottomText = payBadge.text;
+            let statusBottomCls = payBadge.cls;
+            if (calStatus.key === "cancel_dispute") {
+              statusBottomText = "🟣 Hủy vướng QĐ";
+              statusBottomCls = "st-cancel-dispute";
+            } else if (calStatus.key === "overdue_deposit") {
+              statusBottomText = `⚠ Quá hạn cọc`;
+              statusBottomCls = "st-overdue-deposit";
+            } else if (calStatus.key === "waiting_deposit") {
+              statusBottomText = calStatus.depositDueDate ? `⏳ Cọc ${formatDateVN(calStatus.depositDueDate).slice(0, 5)}` : "⏳ Chờ cọc";
+              statusBottomCls = "st-waiting-deposit";
+            } else if (calStatus.key === "deposited") {
+              statusBottomCls = "st-deposited";
+            } else if (calStatus.key === "paid_full") {
+              statusBottomText = "✓ Đã TT đủ";
+              statusBottomCls = "st-paid-full";
+            }
 
             const badgesHtml = `<div class="booking-badges">
               ${groupInfo ? `<span class="group-mini-badge" title="Đoàn ${escapeHtml(groupInfo.code)} (${groupInfo.roomCount} phòng) • Tổng ${formatVND(groupInfo.totalAmount)}">👥${groupInfo.roomCount}</span>` : ""}
@@ -667,14 +727,16 @@
               ${Number(bk.extraBed) > 0 ? `<span class="badge-mini" title="Extra bed">+${bk.extraBed}</span>` : ""}
             </div>`;
 
+            const chDot = chMeta ? `<span class="bk-ch-dot" style="background:${chMeta.hex};" title="Nền tảng: ${escapeHtml(bk.sourceName || chMeta.label)}"></span>` : "";
+
             bodyParts.push(`<td class="${baseCls.join(" ")}" data-room="${room.id}" data-date="${dt.iso}" data-booking-id="${bk.id}">
-              <div class="booking-block ch-${chKey} ${segCls} ${vis ? "" : "bk-dimmed"}">
+              <div class="booking-block ${calStatus.cssClass} ${segCls} ${vis ? "" : "bk-dimmed"}" data-cal-status="${calStatus.key}">
                 <div class="booking-top-row">
-                  <div class="booking-source">${showLabel ? escapeHtml(shortSource) : escapeHtml(shortGuest)}</div>
+                  <div class="booking-source">${chDot}${showLabel ? escapeHtml(shortSource) : escapeHtml(shortGuest)}</div>
                   ${!hasNext ? badgesHtml : ""}
                 </div>
-                <div class="booking-guest" style="${showLabel ? "" : "opacity:0.72;"}">${showLabel ? escapeHtml(shortGuest) : escapeHtml(shortSource)}</div>
-                <div class="booking-pay ${payBadge.cls}" title="${escapeHtml(payBadge.title)}">${escapeHtml(payBadge.text)}</div>
+                <div class="booking-guest" style="${showLabel ? "" : "opacity:0.78;"}">${showLabel ? escapeHtml(shortGuest) : escapeHtml(shortSource)}</div>
+                <div class="booking-pay ${statusBottomCls}" title="${escapeHtml(calStatus.reason || payBadge.title)}">${escapeHtml(statusBottomText)}</div>
               </div>
             </td>`);
           }
@@ -720,9 +782,28 @@
     }
   }
 
+  window.pmsRefreshAllViews = function () {
+    state.bookings = store.getBookings();
+    renderAll();
+    if (typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new CustomEvent("pms:bookings-updated"));
+    }
+  };
+
   /* -------------------- Delegated Table & Legend Listeners (Zero Listener Churn) -------------------- */
 
   function bindDelegatedCalendarEvents() {
+    const statusBar = $("status-legend-bar");
+    if (statusBar) {
+      statusBar.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-status-filter]");
+        if (!btn) return;
+        const st = btn.dataset.statusFilter;
+        state.filters.status = state.filters.status === st ? "all" : st;
+        renderAll();
+      });
+    }
+
     $("legend-strip").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-channel]");
       if (!btn) return;
@@ -1264,6 +1345,8 @@
       paidAmount: parseVND($("field-paid-amount").value),
       depositDueDate: ($("field-deposit-due-date") && $("field-deposit-due-date").value) || "",
       paymentDueDate: ($("field-payment-due-date") && $("field-payment-due-date").value) || "",
+      cancelDispute: Boolean($("field-cancel-dispute") && $("field-cancel-dispute").checked),
+      cancelDisputeNote: ($("field-cancel-dispute-note") && $("field-cancel-dispute-note").value.trim()) || "",
       paymentStatus: state.activePayStatus,
       mergeBed: $("field-merge-bed").checked,
       extraBed: parseInt($("field-extra-bed").value, 10) || 0,
@@ -1451,9 +1534,43 @@
     showToast("✓ Đã xuất file Excel Xác nhận đặt phòng (.xls) đầy đủ SĐT khách!");
   }
 
+  async function downloadConfirmationPdfNative() {
+    renderConfirmationPdfPreview();
+    const data = confirmPdfState.lastData;
+    if (!data) return;
+    if (!window.PMSPdfExport || typeof window.PMSPdfExport.exportBookingConfirmationPdf !== "function") {
+      printConfirmationPdf();
+      return;
+    }
+    const btn = $("btn-download-confirm-pdf-native");
+    const origTxt = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang tạo PDF...";
+    }
+    try {
+      const res = await window.PMSPdfExport.exportBookingConfirmationPdf(data);
+      if (res && res.method === "share") {
+        showToast(`📄 Đã mở chia sẻ file PDF: ${res.filename}`);
+      } else if (res && res.method === "download") {
+        showToast(`📄 Đã tải file PDF: ${res.filename}`);
+      }
+    } catch (err) {
+      logDiagnostic("error", "Native PDF export failed", err);
+      showToast("Không tạo được file PDF tự động — đang mở in nhanh...");
+      printConfirmationPdf();
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origTxt || "📄 Xuất file PDF (ĐT & PC)";
+      }
+    }
+  }
+
   window.PMSConfirmationModal = {
     open: openConfirmationPdfModal,
-    downloadExcel: downloadConfirmationExcel
+    downloadExcel: downloadConfirmationExcel,
+    downloadPdf: downloadConfirmationPdfNative
   };
 
   /* -------------------- Operating Costs & COGS Controller (Shared PC & Mobile) -------------------- */
@@ -2227,6 +2344,11 @@
       $("field-paid-amount").value = formatNumberInput(existing.paidAmount);
       if ($("field-deposit-due-date")) $("field-deposit-due-date").value = existing.depositDueDate || "";
       if ($("field-payment-due-date")) $("field-payment-due-date").value = existing.paymentDueDate || "";
+      if ($("field-cancel-dispute")) $("field-cancel-dispute").checked = Boolean(existing.cancelDispute);
+      if ($("field-cancel-dispute-note")) {
+        $("field-cancel-dispute-note").value = existing.cancelDisputeNote || "";
+        $("field-cancel-dispute-note").style.display = existing.cancelDispute ? "" : "none";
+      }
       setPaymentStatusTab(getPaymentStatus(existing), false);
       $("field-merge-bed").checked = !!existing.mergeBed;
       $("field-extra-bed").value = String(existing.extraBed || 0);
@@ -2267,6 +2389,12 @@
       $("field-paid-amount").value = prefill ? formatNumberInput(prefill.paidAmount) : ((draft && draft.paidAmount) || "");
       if ($("field-deposit-due-date")) $("field-deposit-due-date").value = (draft && draft.depositDueDate) || "";
       if ($("field-payment-due-date")) $("field-payment-due-date").value = (draft && draft.paymentDueDate) || "";
+      const initDispute = Boolean(draft && draft.cancelDispute);
+      if ($("field-cancel-dispute")) $("field-cancel-dispute").checked = initDispute;
+      if ($("field-cancel-dispute-note")) {
+        $("field-cancel-dispute-note").value = (draft && draft.cancelDisputeNote) || "";
+        $("field-cancel-dispute-note").style.display = initDispute ? "" : "none";
+      }
       setPaymentStatusTab(prefill ? getPaymentStatus(prefill) : "deposit", false);
       $("field-merge-bed").checked = Boolean(draft && draft.mergeBed);
       $("field-extra-bed").value = String((draft && draft.extraBed) || "0");
@@ -2374,6 +2502,8 @@
         ...(initialFundId ? { initialFundId, initialPaymentMethod, initialPaymentStage, initialPaymentNote } : {}),
         depositDueDate: ($("field-deposit-due-date") && $("field-deposit-due-date").value) || "",
         paymentDueDate: ($("field-payment-due-date") && $("field-payment-due-date").value) || "",
+        cancelDispute: Boolean($("field-cancel-dispute") && $("field-cancel-dispute").checked),
+        cancelDisputeNote: ($("field-cancel-dispute-note") && $("field-cancel-dispute-note").value.trim()) || "",
         paymentStatus: state.activePayStatus,
         mergeBed: $("field-merge-bed").checked,
         extraBed: $("field-extra-bed").value,
@@ -3261,9 +3391,10 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2800);
   }
+  window.pmsShowToast = showToast;
 
   function clearAllFilters() {
-    state.filters = { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all" };
+    state.filters = { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all", status: "all" };
     $("filter-search").value = "";
     $("filter-floor").value = "all";
     $("filter-type").value = "all";
@@ -5384,9 +5515,19 @@
       renderConfirmationPdfPreview();
     });
     $("btn-print-confirm-pdf").addEventListener("click", printConfirmationPdf);
+    if ($("btn-download-confirm-pdf-native")) {
+      $("btn-download-confirm-pdf-native").addEventListener("click", downloadConfirmationPdfNative);
+    }
     $("btn-download-confirm-html").addEventListener("click", downloadConfirmationHtml);
     if ($("btn-download-confirm-excel")) {
       $("btn-download-confirm-excel").addEventListener("click", downloadConfirmationExcel);
+    }
+    if ($("field-cancel-dispute")) {
+      $("field-cancel-dispute").addEventListener("change", (e) => {
+        if ($("field-cancel-dispute-note")) {
+          $("field-cancel-dispute-note").style.display = e.target.checked ? "" : "none";
+        }
+      });
     }
 
     const closeModal = (id) => {

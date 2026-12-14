@@ -14,6 +14,10 @@
   const {
     ROOMS,
     ROOM_SECTIONS,
+    ROOM_CATEGORY_SECTIONS,
+    getSortedRoomsForCategorySection,
+    CALENDAR_STATUS_LEGEND,
+    getBookingCalendarStatus,
     DORM_SLOTS,
     CHANNELS,
     CODE_PLACEHOLDERS,
@@ -86,7 +90,7 @@
     rangeCheckin: getTodayISO(),
     rangeCheckout: addDaysISO(getTodayISO(), 1),
     filterDrawerOpen: false,
-    filters: { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all" },
+    filters: { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all", status: "all" },
     bookingsTabFilter: "all", // all | today | upcoming | debt
     bookingsSearch: "",
     bookingsChannel: "all",
@@ -271,17 +275,20 @@
             </div>
           </div>
 
-          <div style="display:flex; gap:6px; align-items:stretch;">
+          <div style="display:flex; gap:6px; align-items:stretch; flex-wrap:wrap;">
+            <button id="m-btn-open-confirm-hub" class="m-holds-btn m-confirm-hub-btn" style="flex:1.25; padding:8px 6px; font-size:12px;" type="button" title="Lập Xác nhận đặt phòng, xuất PDF gửi Zalo/Email và đồng bộ lên lịch">
+              <span>📄 Xác nhận</span>
+            </button>
             <button id="m-btn-open-room-blocks" class="m-holds-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Giữ / khóa phòng chưa muốn mở bán">
               <span>🔒 Khóa</span>
               <span id="m-blocks-count-pill" class="m-holds-badge" style="display:none;">0</span>
             </button>
             <button id="m-btn-open-holds" class="m-holds-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Danh sách đoàn chờ cọc">
-              <span>⏳ Chờ cọc</span>
+              <span>⏳ Cọc</span>
               <span id="m-holds-badge" class="m-holds-badge" style="display:none;">0</span>
             </button>
-            <button id="m-btn-open-notifications" class="m-holds-btn m-notif-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Trung tâm thông báo đặt phòng mới &amp; giữ phòng 15p">
-              <span>🔔 Báo</span>
+            <button id="m-btn-open-notifications" class="m-holds-btn m-notif-btn" style="flex:0.9; padding:8px 6px; font-size:12px;" type="button" title="Trung tâm thông báo đặt phòng mới &amp; giữ phòng 15p">
+              <span>🔔</span>
               <span id="m-notif-badge" class="m-holds-badge is-conflict" style="display:none;">0</span>
             </button>
           </div>
@@ -366,6 +373,9 @@
             </select>
             <button id="m-btn-reset-filters" type="button" class="m-btn">Đặt lại toàn bộ bộ lọc</button>
           </div>
+
+          <!-- 5-Color Status Legend Strip (Mobile) -->
+          <div id="m-status-legend-bar" class="status-legend-bar is-mobile" role="group" aria-label="Chú thích màu trạng thái đặt phòng"></div>
 
           <div id="m-rooms-list" style="display:flex; flex-direction:column; gap:12px;"></div>
         </section>
@@ -645,6 +655,16 @@
                   <span>Tổng sau VAT: <strong id="m-vat-total-display">0 đ</strong></span>
                 </div>
               </div>
+            </div>
+            <div class="m-field" style="margin-top:6px;">
+              <label for="m-f-deposit-due">📅 Hạn đặt cọc (quá hạn sẽ báo đỏ)</label>
+              <input id="m-f-deposit-due" class="m-input" type="date" />
+            </div>
+            <div class="cancel-dispute-box" style="margin-top:6px;">
+              <label class="cancel-dispute-toggle" for="m-f-cancel-dispute">
+                <input id="m-f-cancel-dispute" type="checkbox" />
+                <span><strong>🟣 Hủy vướng quy định KS</strong> <small>(Hiển thị màu tím)</small></span>
+              </label>
             </div>
             <div class="balance-banner">
               <span>Còn lại chưa thanh toán:</span>
@@ -1354,11 +1374,14 @@
     }
 
     const chKey = bk.channelKey || detectChannelKey(bk.sourceName);
-    return `<div class="m-turn-box ${turnClass}" data-m-edit-bk="${escapeHtml(bk.id)}">
+    const calStatus = getBookingCalendarStatus(bk, isMultiGroup ? grp : null, getVietnamTodayISO());
+    const dueShort = calStatus.depositDueDate ? ` • Hạn ${formatDateVN(calStatus.depositDueDate).slice(0, 5)}` : "";
+    return `<div class="m-turn-box ${turnClass} ${calStatus.cssClass}" data-m-edit-bk="${escapeHtml(bk.id)}" data-cal-status="${calStatus.key}">
       ${turnLabel ? `<div class="m-turn-label">${escapeHtml(turnLabel)}</div>` : ""}
       <div class="m-guest-row">
         <span class="m-guest-name">${escapeHtml(bk.guestName)}</span>
         <div class="m-badges-row">
+          <span class="m-cal-status-tag ${calStatus.cssClass}"><span class="status-legend-dot" style="background:${calStatus.dotHex};"></span>${escapeHtml(calStatus.shortLabel)}${escapeHtml(dueShort)}</span>
           ${bk.mergeBed && room && room.type === "Twins" ? `<span class="m-badge-g" title="Ghép giường Twins thành Double">G</span>` : ""}
           ${Number(bk.extraBed) > 0 ? `<span class="m-badge-eb">+${bk.extraBed} EB</span>` : ""}
           ${bk.confirmationPdf && bk.confirmationPdf.name ? `<span class="pdf-mini-badge" title="Đã lưu file PDF xác nhận">📄 PDF</span>` : ""}
@@ -1536,19 +1559,38 @@
         getTodayISO()
       );
 
-    // Build section-grouped room cards (Dorm separated at VERY TOP, then Floors 1-4)
+    // Render 5-color status legend bar on Mobile Schedule
+    const mStatusBar = $("m-status-legend-bar");
+    if (mStatusBar && Array.isArray(CALENDAR_STATUS_LEGEND)) {
+      mStatusBar.innerHTML = CALENDAR_STATUS_LEGEND.map((st) => {
+        const active = mState.filters.status === st.key;
+        const dimmed = mState.filters.status !== "all" && !active;
+        return `<button type="button" class="status-legend-pill ${st.cssClass} ${active ? "active" : ""} ${dimmed ? "dimmed" : ""}" data-m-status-filter="${st.key}" title="${escapeHtml(st.desc)}">
+          <span class="status-legend-dot" style="background:${st.dotHex};"></span>
+          <span>${escapeHtml(st.shortLabel)}</span>
+        </button>`;
+      }).join("");
+    }
+
+    const calTodayVN = getVietnamTodayISO();
+    const matchesMobileStatusFilter = (bk) => {
+      if (mState.filters.status === "all") return true;
+      const grp = bk.bookingCode ? groupMap.get(normalizeGroupCode(bk.bookingCode)) : null;
+      return getBookingCalendarStatus(bk, grp, calTodayVN).key === mState.filters.status;
+    };
+
+    // Build Room-Category-grouped cards: Double -> Twins -> Triple -> Family -> Dorm at BOTTOM
     const htmlParts = [];
 
-    for (const section of ROOM_SECTIONS) {
-      if (mState.filters.floor === "dorm") {
-        if (!section.isDorm) continue;
-      } else if (mState.filters.floor !== "all") {
-        if (section.isDorm || String(section.floor) !== mState.filters.floor) continue;
-      }
+    for (const section of ROOM_CATEGORY_SECTIONS) {
+      if (mState.filters.type !== "all" && section.type !== mState.filters.type) continue;
+      if (mState.filters.floor === "dorm" && !section.isDorm) continue;
 
-      const sectionRooms = ROOMS.filter((r) => {
-        if (section.isDorm ? !r.isDorm : (r.isDorm || r.floor !== section.floor)) return false;
-        if (mState.filters.type !== "all" && r.type !== mState.filters.type) return false;
+      const filteredCatRooms = ROOMS.filter((r) => {
+        if (section.isDorm ? !r.isDorm : (r.isDorm || r.type !== section.type)) return false;
+        if (mState.filters.floor !== "all" && mState.filters.floor !== "dorm") {
+          if (r.isDorm || String(r.floor) !== mState.filters.floor) return false;
+        }
         if (mState.filters.view !== "all" && r.view !== mState.filters.view) return false;
 
         if (mState.rangeActive) {
@@ -1559,22 +1601,23 @@
           }
         }
 
-        const hasBookingFilter = Boolean(mState.filters.search || mState.filters.payment !== "all" || mState.filters.channel !== "all");
+        const hasBookingFilter = Boolean(mState.filters.search || mState.filters.payment !== "all" || mState.filters.channel !== "all" || mState.filters.status !== "all");
         if (hasBookingFilter) {
           const q = mState.filters.search.toLowerCase();
-          const roomNameMatches = q && (`p.${r.name} ${r.name} ${r.type} ${r.view}`).toLowerCase().includes(q);
+          const roomNameMatches = q && mState.filters.status === "all" && (`p.${r.name} ${r.name} ${r.type} ${r.view}`).toLowerCase().includes(q);
           if (r.isDorm) {
             const dormBks = allBookings.filter((b) => b.roomId === "DORM" && (bookingCoversDate(b, dateISO) || b.checkout === dateISO));
-            if (!roomNameMatches && !dormBks.some(bookingMatchesSearchAndFilters)) return false;
+            if (!roomNameMatches && !dormBks.some((b) => bookingMatchesSearchAndFilters(b) && matchesMobileStatusFilter(b))) return false;
           } else {
             const { staying, checkingOut } = getTurnsFast(r.id);
             const allTurns = [...staying, ...checkingOut];
-            if (!roomNameMatches && !allTurns.some(bookingMatchesSearchAndFilters)) return false;
+            if (!roomNameMatches && !allTurns.some((b) => bookingMatchesSearchAndFilters(b) && matchesMobileStatusFilter(b))) return false;
           }
         }
         return true;
       });
 
+      const sectionRooms = getSortedRoomsForCategorySection(filteredCatRooms, section);
       if (sectionRooms.length === 0) continue;
 
       const cardsHtml = sectionRooms.map((room) => {
@@ -1589,7 +1632,7 @@
                 <div class="m-room-title-row">
                   <span class="m-room-num">🛏️ ${escapeHtml(room.name)}</span>
                 </div>
-                <div class="m-room-meta">4 giường tầng (8 chỗ) • HDV &amp; Lái xe</div>
+                <div class="m-room-meta">4 giường tầng (8 chỗ) • HDV &amp; Lái xe • Tầng 1</div>
               </div>
               <span class="m-status-pill ${free === 0 ? "full" : "vacant"}">Trống ${free}/8</span>
             </div>
@@ -1640,14 +1683,16 @@
           if (pills.length > 0) opsHtml = `<div class="room-ops-badges">${pills.join("")}</div>`;
         }
 
+        const isValley = String(room.view || "").toLowerCase().includes("thung");
         return `<article class="m-room-card ${cardCls}" data-room-id="${escapeHtml(room.id)}">
           <div class="m-room-head" data-m-open-room="${escapeHtml(room.id)}">
             <div>
               <div class="m-room-title-row">
                 <span class="m-room-num">Phòng ${escapeHtml(room.name)}</span>
-                ${room.type === "Twins" ? `<span style="font-size:11px; color:var(--text-muted);">(Ghép được)</span>` : ""}
+                <span class="room-view-badge ${isValley ? "is-valley" : "is-mountain"}">${isValley ? "🌄 Thung lũng" : "🏔 Núi"}</span>
+                <span class="room-floor-note">T${room.floor}</span>
               </div>
-              <div class="m-room-meta">${escapeHtml(room.type)} • ${escapeHtml(room.view)}</div>
+              <div class="m-room-meta">${escapeHtml(room.type)} • ${escapeHtml(room.bedInfo)}${room.type === "Twins" ? " (Ghép được)" : ""}</div>
               ${opsHtml}
             </div>
             <span class="m-status-pill ${pillCls}">${pillTxt}</span>
@@ -1668,19 +1713,22 @@
           ? getDormOccupiedSlotsInRange(getBookings(), mState.rangeCheckin, mState.rangeCheckout, null)
           : dormMap;
         const free = Math.max(0, 8 - Object.keys(dMap).length);
-        htmlParts.push(`<div class="m-floor-section" data-m-section="dorm">
+        htmlParts.push(`<div class="m-floor-section" data-m-section="cat_Dorm">
           <div class="m-floor-header is-dorm">
-            <span>🛏️ Dorm nội bộ (Mục riêng • 8 chỗ)</span>
+            <span>🛏️ Dorm nội bộ (8 chỗ • HDV &amp; Lái xe)</span>
             <span>Trống ${free}/8 slot</span>
           </div>
           ${cardsHtml}
         </div>`);
       } else {
-        const floorFreeCount = sectionRooms.filter((r) => getRoomTurnsForDate(r.id, dateISO).staying.length === 0).length;
-        htmlParts.push(`<div class="m-floor-section" data-m-section="${section.floor}">
-          <div class="m-floor-header">
-            <span>Tầng ${section.floor} (${sectionRooms.length} phòng ngủ)</span>
-            <span>Trống ${floorFreeCount}/${sectionRooms.length}</span>
+        const catFreeCount = sectionRooms.filter((r) => getRoomTurnsForDate(r.id, dateISO).staying.length === 0).length;
+        const valleyCnt = sectionRooms.filter((r) => String(r.view || "").toLowerCase().includes("thung")).length;
+        const mountainCnt = sectionRooms.filter((r) => String(r.view || "").toLowerCase().includes("núi")).length;
+        const viewTxt = [valleyCnt ? `${valleyCnt} Thung lũng` : "", mountainCnt ? `${mountainCnt} Núi` : ""].filter(Boolean).join(" • ");
+        htmlParts.push(`<div class="m-floor-section" data-m-section="${escapeHtml(section.key)}">
+          <div class="m-floor-header is-category cat-${escapeHtml(section.type)}">
+            <span>${escapeHtml(section.shortLabel)} (${sectionRooms.length}p${viewTxt ? ` • ${viewTxt}` : ""})</span>
+            <span>Trống ${catFreeCount}/${sectionRooms.length}</span>
           </div>
           ${cardsHtml}
         </div>`);
@@ -2473,6 +2521,8 @@
         ? formatNumberInput(existing.preVatAmount || extractPreVatFromTotal(existing.totalAmount).preVatAmount)
         : "";
       $("m-f-paid").value = formatNumberInput(existing.paidAmount);
+      if ($("m-f-deposit-due")) $("m-f-deposit-due").value = existing.depositDueDate || "";
+      if ($("m-f-cancel-dispute")) $("m-f-cancel-dispute").checked = Boolean(existing.cancelDispute);
       $("m-f-merge-bed").checked = Boolean(existing.mergeBed);
       $("m-f-extra-bed").value = String(existing.extraBed || 0);
       setMobileConfirmerSelect($("m-f-confirmed-by"), existing.confirmedBy);
@@ -2509,6 +2559,8 @@
         ? (prefill ? formatNumberInput(prefill.preVatAmount || extractPreVatFromTotal(prefill.totalAmount).preVatAmount) : (draft.preVatAmount || ""))
         : "";
       $("m-f-paid").value = prefill ? formatNumberInput(prefill.paidAmount) : ((draft && draft.paidAmount) || "");
+      if ($("m-f-deposit-due")) $("m-f-deposit-due").value = (draft && draft.depositDueDate) || "";
+      if ($("m-f-cancel-dispute")) $("m-f-cancel-dispute").checked = Boolean(draft && draft.cancelDispute);
       $("m-f-merge-bed").checked = Boolean(draft && draft.mergeBed);
       $("m-f-extra-bed").value = String((draft && draft.extraBed) || "0");
       setMobileConfirmerSelect($("m-f-confirmed-by"), (draft && draft.confirmedBy) || "");
@@ -2686,6 +2738,8 @@
         includeVat: $("m-f-include-vat").checked,
         preVatAmount: $("m-f-include-vat").checked ? $("m-f-pre-vat").value : $("m-f-total").value,
         paidAmount: $("m-f-paid").value,
+        depositDueDate: ($("m-f-deposit-due") && $("m-f-deposit-due").value) || "",
+        cancelDispute: Boolean($("m-f-cancel-dispute") && $("m-f-cancel-dispute").checked),
         ...(initialFundId ? { initialFundId, initialPaymentMethod, initialPaymentStage, initialPaymentNote } : {}),
         paymentStatus: mState.bookingPayStatus,
         mergeBed: $("m-f-merge-bed").checked,
@@ -3155,6 +3209,26 @@
     $("m-btn-schedule-new-booking").addEventListener("click", () => {
       closeScheduleActions();
       openMobileBookingSheet({ checkin: mState.selectedDate || getTodayISO() });
+    });
+    if ($("m-btn-open-confirm-hub")) {
+      $("m-btn-open-confirm-hub").addEventListener("click", () => {
+        closeScheduleActions();
+        if (window.PMSBookingConfirmUI && typeof window.PMSBookingConfirmUI.openModal === "function") {
+          window.PMSBookingConfirmUI.openModal({ tab: "create" });
+        }
+      });
+    }
+    if ($("m-status-legend-bar")) {
+      $("m-status-legend-bar").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-m-status-filter]");
+        if (!btn) return;
+        const st = btn.dataset.mStatusFilter;
+        mState.filters.status = mState.filters.status === st ? "all" : st;
+        renderScheduleView();
+      });
+    }
+    window.addEventListener("pms:bookings-updated", () => {
+      scheduleMobileRenderAll();
     });
     if ($("m-btn-open-holds")) {
       $("m-btn-open-holds").addEventListener("click", () => {

@@ -1898,3 +1898,68 @@ body[data-view-mode="mobile"] #mobile-shell {
   padding-top: 5px;
   border-top: 1px dashed var(--border-subtle);
 }
+
+/* ==========================================================================
+   v2.9.0 — Mobile 5-Color Status Legend, Category Headers & Confirmation Button
+   ========================================================================== */
+
+.m-confirm-hub-btn {
+  background: rgba(29, 78, 216, 0.1) !important;
+  border-color: rgba(29, 78, 216, 0.35) !important;
+  color: #1d4ed8 !important;
+  font-weight: 800 !important;
+}
+
+.status-legend-bar.is-mobile {
+  padding: 6px 8px;
+  gap: 5px;
+  margin: 0;
+  flex-wrap: wrap;
+}
+.status-legend-bar.is-mobile .status-legend-pill {
+  white-space: nowrap;
+  padding: 3.5px 8px;
+  font-size: 11px;
+}
+
+.m-floor-header.is-category.cat-Double { border-left: 4px solid #0f766e; }
+.m-floor-header.is-category.cat-Twins { border-left: 4px solid #2563eb; }
+.m-floor-header.is-category.cat-Triple { border-left: 4px solid #d97706; }
+.m-floor-header.is-category.cat-Family { border-left: 4px solid #7c3aed; }
+
+.m-turn-box.st-waiting-deposit {
+  background: #fef9c3 !important;
+  border-left: 4px solid #eab308 !important;
+}
+.m-turn-box.st-deposited {
+  background: #dbeafe !important;
+  border-left: 4px solid #3b82f6 !important;
+}
+.m-turn-box.st-paid-full {
+  background: #dcfce7 !important;
+  border-left: 4px solid #16a34a !important;
+}
+.m-turn-box.st-overdue-deposit {
+  background: #fee2e2 !important;
+  border-left: 4px solid #dc2626 !important;
+}
+.m-turn-box.st-cancel-dispute {
+  background: #f3e8ff !important;
+  border-left: 4px solid #9333ea !important;
+}
+
+.m-cal-status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  border: 1px solid transparent;
+}
+.m-cal-status-tag.st-waiting-deposit { background: #fef08a; color: #854d0e; border-color: #eab308; }
+.m-cal-status-tag.st-deposited { background: #bfdbfe; color: #1e40af; border-color: #3b82f6; }
+.m-cal-status-tag.st-paid-full { background: #bbf7d0; color: #166534; border-color: #16a34a; }
+.m-cal-status-tag.st-overdue-deposit { background: #fecaca; color: #991b1b; border-color: #dc2626; }
+.m-cal-status-tag.st-cancel-dispute { background: #e9d5ff; color: #6b21a8; border-color: #9333ea; }

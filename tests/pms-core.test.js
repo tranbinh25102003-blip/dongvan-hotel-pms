@@ -1456,5 +1456,113 @@ describe("14. Shared Navigation Configuration (NAV_CONFIG & getVisibleNavGroups)
       });
     });
   });
+
+  it("v2.9.0 ROOM_CATEGORY_SECTIONS orders Double->Twins->Triple->Family->Dorm(bottom) and sorts Valley before Mountain", () => {
+    assert.deepEqual(
+      Core.ROOM_CATEGORY_SECTIONS.map((s) => s.type),
+      ["Double", "Twins", "Triple", "Family", "Dorm"]
+    );
+    assert.equal(Core.ROOM_CATEGORY_SECTIONS[4].isDorm, true);
+
+    const counts = Core.ROOM_CATEGORY_SECTIONS.map((sec) => Core.getSortedRoomsForCategorySection(Core.ROOMS, sec).length);
+    assert.deepEqual(counts, [9, 10, 2, 5, 1]);
+
+    const doubleRooms = Core.getSortedRoomsForCategorySection(Core.ROOMS, Core.ROOM_CATEGORY_SECTIONS[0]);
+    assert.deepEqual(
+      doubleRooms.map((r) => r.id),
+      ["101", "107", "207", "307", "401", "405", "407", "302", "306"]
+    );
+    const twinsRooms = Core.getSortedRoomsForCategorySection(Core.ROOMS, Core.ROOM_CATEGORY_SECTIONS[1]);
+    assert.deepEqual(
+      twinsRooms.map((r) => r.id),
+      ["203", "303", "403", "102", "104", "106", "202", "206", "402", "406"]
+    );
+  });
+
+  it("v2.9.0 getBookingCalendarStatus classifies all 5 statuses accurately (waiting, deposited, paid_full, overdue, cancel_dispute)", () => {
+    assert.equal(Core.CALENDAR_STATUS_LEGEND.length, 5);
+    assert.deepEqual(
+      Core.CALENDAR_STATUS_LEGEND.map((s) => s.key),
+      ["waiting_deposit", "deposited", "paid_full", "overdue_deposit", "cancel_dispute"]
+    );
+
+    const today = "2026-12-14";
+
+    // 1. Waiting deposit (unpaid & still before or on deadline)
+    const stWait = Core.getBookingCalendarStatus(
+      { totalAmount: 2400000, paidAmount: 0, depositDueDate: "2026-12-16" },
+      null,
+      today
+    );
+    assert.equal(stWait.key, "waiting_deposit");
+    assert.equal(stWait.cssClass, "st-waiting-deposit");
+
+    // 2. Partial deposit (light blue)
+    const stDep = Core.getBookingCalendarStatus(
+      { totalAmount: 2400000, paidAmount: 1000000, depositDueDate: "2026-12-10" },
+      null,
+      today
+    );
+    assert.equal(stDep.key, "deposited");
+    assert.equal(stDep.cssClass, "st-deposited");
+
+    // 3. Paid 100% (light green)
+    const stPaid = Core.getBookingCalendarStatus(
+      { totalAmount: 2400000, paidAmount: 2400000 },
+      null,
+      today
+    );
+    assert.equal(stPaid.key, "paid_full");
+    assert.equal(stPaid.cssClass, "st-paid-full");
+
+    // 4. Overdue deposit (red — today > depositDueDate and paid === 0)
+    const stOverdue = Core.getBookingCalendarStatus(
+      { totalAmount: 2400000, paidAmount: 0, depositDueDate: "2026-12-12" },
+      null,
+      today
+    );
+    assert.equal(stOverdue.key, "overdue_deposit");
+    assert.equal(stOverdue.cssClass, "st-overdue-deposit");
+    assert.equal(stOverdue.overdueDays, 2);
+
+    // 5. Cancel dispute (purple — overrides payment state)
+    const stPurple = Core.getBookingCalendarStatus(
+      { totalAmount: 2400000, paidAmount: 2400000, cancelDispute: true, cancelDisputeNote: "Hủy sát ngày" },
+      null,
+      today
+    );
+    assert.equal(stPurple.key, "cancel_dispute");
+    assert.equal(stPurple.cssClass, "st-cancel-dispute");
+  });
+
+  it("v2.9.0 sanitizeBookingRecord, buildGroupSyncUpdates, and buildBookingConfirmationData preserve cancelDispute & depositDueDate", () => {
+    const res = Core.sanitizeBookingRecord({
+      roomId: "101",
+      checkin: "2026-12-20",
+      checkout: "2026-12-22",
+      guestName: "Nguyễn Thị Lan",
+      phone: "0987654321",
+      channelKey: "website",
+      sourceName: "Website",
+      bookingCode: "WEB-261214-ABCD",
+      totalAmount: 2400000,
+      paidAmount: 0,
+      depositDueDate: "2026-12-15",
+      cancelDispute: true,
+      cancelDisputeNote: "Khách hủy dưới 20 ngày"
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.record.depositDueDate, "2026-12-15");
+    assert.equal(res.record.cancelDispute, true);
+    assert.equal(res.record.cancelDisputeNote, "Khách hủy dưới 20 ngày");
+
+    const conf = Core.buildBookingConfirmationData(res.record, [res.record], { issueDateISO: "2026-12-14" });
+    assert.equal(conf.recipientPhone, "0987654321");
+    assert.equal(conf.depositDueDate, "2026-12-15");
+    assert.equal(conf.depositDueDateVN, "15/12/2026");
+    assert.equal(conf.channelLabel, "Website");
+    assert.equal(conf.paymentState, "cancel_dispute");
+  });
 });
+
 

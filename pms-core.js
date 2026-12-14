@@ -28,7 +28,7 @@
   const ACCOUNTS_KEY = "ks_pms_accounts_v1";
   const DEPOSIT_HOLDS_KEY = "ks_pms_deposit_holds_v1";
   const ROOM_BLOCKS_KEY = "ks_pms_room_blocks_v1";
-  const APP_VERSION = "2.8.0";
+  const APP_VERSION = "2.9.0";
   const MAX_AUDIT_ENTRIES = 300;
   const MAX_AUTOBACKUPS = 30;
   const MAX_AMOUNT_VND = 10000000000; // 10 billion VND safety cap
@@ -74,7 +74,7 @@
 
   const ROOM_BY_ID = Object.freeze(Object.fromEntries(ROOMS.map((r) => [r.id, r])));
 
-  // Display section order: Dorm nội bộ is separated into its own section at the VERY TOP, followed by Floors 1–4
+  // Legacy floor section order (preserved for backwards-compatible reports/tests)
   const ROOM_SECTIONS = Object.freeze([
     { key: "dorm", label: "Dorm nội bộ (4 giường tầng • 8 chỗ)", shortLabel: "Dorm nội bộ (8 chỗ)", isDorm: true, floor: null },
     { key: "1", label: "Tầng 1 (5 phòng ngủ)", shortLabel: "Tầng 1 (5 phòng)", isDorm: false, floor: 1 },
@@ -82,6 +82,155 @@
     { key: "3", label: "Tầng 3 (7 phòng ngủ)", shortLabel: "Tầng 3 (7 phòng)", isDorm: false, floor: 3 },
     { key: "4", label: "Tầng 4 (7 phòng ngủ)", shortLabel: "Tầng 4 (7 phòng)", isDorm: false, floor: 4 }
   ]);
+
+  // v2.9.0: Primary Calendar & Mobile Room Display grouped strictly by Room Category (Dorm at BOTTOM)
+  const ROOM_CATEGORY_SECTIONS = Object.freeze([
+    { key: "cat_Double", type: "Double", label: "Double • 1 giường đôi", shortLabel: "Double", bedDesc: "1 giường đôi (9 phòng)", viewSummary: "7 Thung lũng • 2 Núi", isDorm: false },
+    { key: "cat_Twins", type: "Twins", label: "Twins • 2 giường đơn", shortLabel: "Twins", bedDesc: "2 giường đơn (10 phòng)", viewSummary: "3 Thung lũng • 7 Núi", isDorm: false },
+    { key: "cat_Triple", type: "Triple", label: "Triple • 3 giường đơn", shortLabel: "Triple", bedDesc: "3 giường đơn (2 phòng)", viewSummary: "2 Núi", isDorm: false },
+    { key: "cat_Family", type: "Family", label: "Family • 1 đôi + 1 đơn", shortLabel: "Family", bedDesc: "1 đôi + 1 đơn (5 phòng)", viewSummary: "4 Thung lũng • 1 Núi", isDorm: false },
+    { key: "cat_Dorm", type: "Dorm", label: "Dorm nội bộ • 4 giường tầng (8 chỗ)", shortLabel: "Dorm nội bộ (8 chỗ)", bedDesc: "HDV & Lái xe", viewSummary: "8 chỗ nội bộ", isDorm: true }
+  ]);
+
+  function getViewSortRank(view) {
+    const v = String(view || "").toLowerCase();
+    if (v.includes("thung lũng") || v.includes("thung lung")) return 0;
+    if (v.includes("núi") || v.includes("nui")) return 1;
+    return 2;
+  }
+
+  function getSortedRoomsForCategorySection(rooms, section) {
+    if (!Array.isArray(rooms) || !section) return [];
+    return rooms
+      .filter((r) => (section.isDorm ? Boolean(r && r.isDorm) : Boolean(r && !r.isDorm && r.type === section.type)))
+      .sort((a, b) => {
+        const va = getViewSortRank(a.view);
+        const vb = getViewSortRank(b.view);
+        if (va !== vb) return va - vb;
+        return String(a.id || "").localeCompare(String(b.id || ""), "en", { numeric: true });
+      });
+  }
+
+  // v2.9.0: 5-Color Booking Status System (displayed prominently at top of Calendar & Mobile Schedule)
+  const CALENDAR_STATUS_LEGEND = Object.freeze([
+    {
+      key: "waiting_deposit",
+      label: "Chờ đặt cọc",
+      shortLabel: "Chờ cọc",
+      desc: "Chưa cọc, còn trong hạn đặt cọc",
+      cssClass: "st-waiting-deposit",
+      bgHex: "#fef9c3",
+      borderHex: "#eab308",
+      fgHex: "#854d0e",
+      dotHex: "#eab308"
+    },
+    {
+      key: "deposited",
+      label: "Đã đặt cọc",
+      shortLabel: "Đã cọc",
+      desc: "Đã đặt cọc một phần, còn nợ khi đến",
+      cssClass: "st-deposited",
+      bgHex: "#dbeafe",
+      borderHex: "#3b82f6",
+      fgHex: "#1e40af",
+      dotHex: "#3b82f6"
+    },
+    {
+      key: "paid_full",
+      label: "Đã thanh toán đủ",
+      shortLabel: "Đã TT đủ",
+      desc: "Đã thanh toán 100% giá trị đơn",
+      cssClass: "st-paid-full",
+      bgHex: "#dcfce7",
+      borderHex: "#16a34a",
+      fgHex: "#166534",
+      dotHex: "#16a34a"
+    },
+    {
+      key: "overdue_deposit",
+      label: "Quá hạn đặt cọc",
+      shortLabel: "Quá hạn cọc",
+      desc: "Đã quá hạn đặt cọc mà chưa cọc",
+      cssClass: "st-overdue-deposit",
+      bgHex: "#fee2e2",
+      borderHex: "#dc2626",
+      fgHex: "#991b1b",
+      dotHex: "#dc2626"
+    },
+    {
+      key: "cancel_dispute",
+      label: "Hủy vướng quy định KS",
+      shortLabel: "Hủy vướng QĐ",
+      desc: "Khách yêu cầu hủy phòng nhưng vướng quy định khách sạn",
+      cssClass: "st-cancel-dispute",
+      bgHex: "#f3e8ff",
+      borderHex: "#9333ea",
+      fgHex: "#6b21a8",
+      dotHex: "#9333ea"
+    }
+  ]);
+
+  const CALENDAR_STATUS_BY_KEY = Object.freeze(Object.fromEntries(CALENDAR_STATUS_LEGEND.map((s) => [s.key, s])));
+
+  function getBookingCalendarStatus(bk, groupInfo = null, todayISO = null) {
+    const today = isValidISODate(todayISO) ? todayISO : getVietnamTodayISO();
+    const isGroup = Boolean(groupInfo && groupInfo.roomCount >= 2 && Array.isArray(groupInfo.bookings));
+    const groupHasDispute = isGroup && groupInfo.bookings.some((b) => Boolean(b && b.cancelDispute));
+    const hasDispute = Boolean((bk && bk.cancelDispute) || groupHasDispute);
+
+    let depositDueDate = (bk && isValidISODate(bk.depositDueDate)) ? bk.depositDueDate : "";
+    if (isGroup) {
+      const dues = groupInfo.bookings
+        .map((b) => (b && isValidISODate(b.depositDueDate) ? b.depositDueDate : ""))
+        .filter(Boolean)
+        .sort();
+      if (dues.length > 0) depositDueDate = dues[0];
+    }
+
+    if (hasDispute) {
+      const meta = CALENDAR_STATUS_BY_KEY.cancel_dispute;
+      const note = (bk && bk.cancelDisputeNote) || (isGroup && (groupInfo.bookings.find((b) => b && b.cancelDisputeNote) || {}).cancelDisputeNote) || "";
+      return {
+        ...meta,
+        overdueDays: 0,
+        depositDueDate,
+        reason: note || meta.desc
+      };
+    }
+
+    const total = isGroup ? parseVND(groupInfo.totalAmount) : parseVND(bk && bk.totalAmount);
+    const paid = isGroup ? parseVND(groupInfo.paidAmount) : parseVND(bk && bk.paidAmount);
+    const remaining = Math.max(0, total - paid);
+
+    if ((total > 0 && remaining === 0) || (total === 0 && bk && bk.paymentStatus === "paid")) {
+      const meta = CALENDAR_STATUS_BY_KEY.paid_full;
+      return { ...meta, overdueDays: 0, depositDueDate, reason: meta.desc };
+    }
+
+    if (paid > 0 && remaining > 0) {
+      const meta = CALENDAR_STATUS_BY_KEY.deposited;
+      return { ...meta, overdueDays: 0, depositDueDate, reason: meta.desc };
+    }
+
+    if (paid === 0 && depositDueDate && today > depositDueDate) {
+      const overdueDays = Math.max(1, diffNights(depositDueDate, today) || 1);
+      const meta = CALENDAR_STATUS_BY_KEY.overdue_deposit;
+      return {
+        ...meta,
+        overdueDays,
+        depositDueDate,
+        reason: `Quá hạn đặt cọc ${overdueDays} ngày (hạn ${formatDateVN(depositDueDate)})`
+      };
+    }
+
+    const meta = CALENDAR_STATUS_BY_KEY.waiting_deposit;
+    return {
+      ...meta,
+      overdueDays: 0,
+      depositDueDate,
+      reason: depositDueDate ? `Chờ đặt cọc • Hạn ${formatDateVN(depositDueDate)}` : meta.desc
+    };
+  }
 
   const DORM_SLOTS = Object.freeze([
     { slot: 1, label: "Slot 1", bunk: "Giường tầng 1 • Dưới" },
@@ -972,6 +1121,8 @@
       cancelledAt,
       cancelledBy,
       cancelReason,
+      cancelDispute: obj.cancelDispute !== undefined ? Boolean(obj.cancelDispute) : Boolean(existingRecord && existingRecord.cancelDispute),
+      cancelDisputeNote: sanitizeText(obj.cancelDisputeNote !== undefined ? obj.cancelDisputeNote : (existingRecord && existingRecord.cancelDisputeNote) || "", 500),
       depositDisposition,
       disposition: depositDisposition,
       retainedDepositAmount,
@@ -1374,6 +1525,9 @@
         channelKey: updatedBooking.channelKey || sib.channelKey,
         sourceName: updatedBooking.sourceName || sib.sourceName,
         tourName: updatedBooking.tourName !== undefined ? updatedBooking.tourName : (sib.tourName || ""),
+        depositDueDate: updatedBooking.depositDueDate !== undefined ? updatedBooking.depositDueDate : (sib.depositDueDate || ""),
+        cancelDispute: updatedBooking.cancelDispute !== undefined ? Boolean(updatedBooking.cancelDispute) : Boolean(sib.cancelDispute),
+        cancelDisputeNote: updatedBooking.cancelDisputeNote !== undefined ? updatedBooking.cancelDisputeNote : (sib.cancelDisputeNote || ""),
         confirmedBy: updatedBooking.confirmedBy !== undefined ? updatedBooking.confirmedBy : (sib.confirmedBy || ""),
         confirmationPdf: updatedBooking.confirmationPdf ? { ...updatedBooking.confirmationPdf } : null
       };
@@ -1401,6 +1555,9 @@
         next.channelKey !== (sib.channelKey || "") ||
         next.sourceName !== (sib.sourceName || "") ||
         next.tourName !== (sib.tourName || "") ||
+        next.depositDueDate !== (sib.depositDueDate || "") ||
+        Boolean(next.cancelDispute) !== Boolean(sib.cancelDispute) ||
+        (next.cancelDisputeNote || "") !== (sib.cancelDisputeNote || "") ||
         next.guestName !== (sib.guestName || "") ||
         next.phone !== (sib.phone || "") ||
         next.confirmedBy !== (sib.confirmedBy || "") ||
@@ -1721,6 +1878,31 @@
     ).trim();
     const bookingCode = String(leadRegular.bookingCode || "").trim();
     const senderName = formatSenderNameForConfirmation(options.senderName !== undefined ? options.senderName : leadRegular.confirmedBy);
+    const channelKey = leadRegular.channelKey || detectChannelKey(leadRegular.sourceName);
+    const channelObj = CHANNELS.find((c) => c.key === channelKey);
+    const channelLabel = String(leadRegular.sourceName || (channelObj ? channelObj.label : "Khách lẻ")).trim();
+    const dueDates = scopeBookings
+      .map((b) => (b && isValidISODate(b.depositDueDate) ? b.depositDueDate : ""))
+      .filter(Boolean)
+      .sort();
+    const depositDueDate = options.depositDueDate !== undefined
+      ? (isValidISODate(options.depositDueDate) ? options.depositDueDate : "")
+      : (dueDates[0] || "");
+    const cancelDispute = options.cancelDispute !== undefined
+      ? Boolean(options.cancelDispute)
+      : scopeBookings.some((b) => Boolean(b && b.cancelDispute));
+    const notesText = String(options.notes !== undefined ? options.notes : (leadRegular.notes || "")).trim();
+    const calStatus = getBookingCalendarStatus(
+      {
+        totalAmount: grandTotal,
+        paidAmount: depositAmount,
+        paymentStatus: paymentLeft === 0 && grandTotal > 0 ? "paid" : (depositAmount > 0 ? "deposit" : "unpaid"),
+        depositDueDate,
+        cancelDispute
+      },
+      null,
+      issueDateISO
+    );
 
     return {
       issueDateISO,
@@ -1728,9 +1910,17 @@
       recipientName,
       recipientPhone,
       unitName,
+      channelKey,
+      channelLabel,
       bookingCode,
       transferNote: bookingCode || recipientName,
       senderName,
+      depositDueDate,
+      depositDueDateVN: depositDueDate ? formatDateVN(depositDueDate) : "",
+      paymentState: calStatus.key,
+      paymentStateLabel: calStatus.label,
+      cancelDispute,
+      notes: notesText,
       isMultiRoomGroup,
       includeGroup,
       groupRoomCount: groupSiblings.length,
@@ -1773,6 +1963,8 @@
     const vatClause = data.vatPercent > 0
       ? "Giá phòng đã bao gồm VAT, đã bao gồm phí phục vụ/ Rates includes VAT, include service charge."
       : "Giá phòng chưa bao gồm VAT, đã bao gồm phí phục vụ/ Rates excludes VAT, includes service charge.";
+    const statusLabel = data.paymentStateLabel || (data.paymentLeft === 0 && data.grandTotal > 0 ? "Đã thanh toán đủ" : data.depositAmount > 0 ? "Đã đặt cọc" : "Chờ đặt cọc");
+    const duePart = data.depositDueDateVN ? ` • Hạn đặt cọc: ${data.depositDueDateVN}` : "";
 
     const sheetInner = `
     <div class="bc-sheet">
@@ -1798,14 +1990,14 @@
           <td class="bc-meta-lbl-r">Điện thoại KS: 0912122721 - 0912251169</td>
         </tr>
         <tr>
-          <td class="bc-meta-lbl">Đơn vị:</td>
-          <td class="bc-meta-val">${escapeHtml(data.unitName)}</td>
+          <td class="bc-meta-lbl">Đơn vị / Nền tảng:</td>
+          <td class="bc-meta-val">${escapeHtml(data.unitName || data.channelLabel || "Khách lẻ")}${data.channelLabel && data.unitName && data.unitName !== data.channelLabel ? ` (${escapeHtml(data.channelLabel)})` : ""}</td>
           <td class="bc-meta-lbl-r">Email: Dongvanvilleduhmong@gmail.com</td>
         </tr>
         <tr>
           <td class="bc-meta-lbl">Mã số đặt phòng/Code:</td>
           <td class="bc-meta-val"><strong>${escapeHtml(data.bookingCode)}</strong></td>
-          <td class="bc-meta-lbl-r"></td>
+          <td class="bc-meta-lbl-r">Trạng thái: <strong>${escapeHtml(statusLabel)}${escapeHtml(duePart)}</strong></td>
         </tr>
       </table>
 
@@ -2175,6 +2367,8 @@
     pushIfDiff("Tổng tiền", formatVND(before.totalAmount), formatVND(after.totalAmount));
     pushIfDiff("VAT 8%", before.includeVat ? `Có (+${formatVND(before.vatAmount)})` : "Không", after.includeVat ? `Có (+${formatVND(after.vatAmount)})` : "Không");
     pushIfDiff("Đã TT/Cọc", formatVND(before.paidAmount), formatVND(after.paidAmount));
+    pushIfDiff("Hạn đặt cọc", formatDateVN(before.depositDueDate), formatDateVN(after.depositDueDate));
+    pushIfDiff("Hủy vướng QĐ KS", before.cancelDispute ? "Có" : "Không", after.cancelDispute ? "Có" : "Không");
     pushIfDiff("Người xác nhận", before.confirmedBy || "", after.confirmedBy || "");
     const oldPdf = before.confirmationPdf && before.confirmationPdf.name ? `${before.confirmationPdf.name} (${formatFileSize(before.confirmationPdf.size)})` : "";
     const newPdf = after.confirmationPdf && after.confirmationPdf.name ? `${after.confirmationPdf.name} (${formatFileSize(after.confirmationPdf.size)})` : "";
@@ -7921,6 +8115,10 @@
     HOTEL_TIMEZONE,
     ROOMS,
     ROOM_SECTIONS,
+    ROOM_CATEGORY_SECTIONS,
+    getSortedRoomsForCategorySection,
+    CALENDAR_STATUS_LEGEND,
+    getBookingCalendarStatus,
     DORM_SLOTS,
     CHANNELS,
     CODE_PLACEHOLDERS,

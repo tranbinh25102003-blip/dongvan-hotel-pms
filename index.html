@@ -42,6 +42,10 @@
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
             <span class="nav-label">Lịch phòng</span>
           </button>
+          <button id="btn-nav-confirm-hub" class="nav-item" type="button" title="Tạo Xác nhận đặt phòng, xuất file PDF gửi khách (điện thoại &amp; PC) và tự động đồng bộ lên lịch">
+            <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg></span>
+            <span class="nav-label">Xác nhận đặt phòng</span>
+          </button>
           <button id="btn-ops24" class="nav-item" type="button" data-nav-key="ops24" title="Điều hành trong ngày — nhận/trả phòng, chuyển phòng, dịch vụ">
             <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
             <span class="nav-label">Điều hành trong ngày</span>
@@ -161,7 +165,7 @@
 
       <div class="sidebar-foot">
         <button type="button" data-install-pms>Cài ứng dụng</button>
-        <span id="sidebar-version-label" class="sidebar-version">Dongvan PMS v2.8.0</span>
+        <span id="sidebar-version-label" class="sidebar-version">Dongvan PMS v2.9.0</span>
       </div>
     </aside>
 
@@ -209,6 +213,10 @@
               </button>
             </div>
           </div>
+
+          <button id="btn-topbar-confirm-hub" class="btn btn-sm btn-confirm-hub-trigger" type="button" title="Lập Xác nhận đặt phòng, xuất PDF gửi khách và tự động lên lịch">
+            <span>📄 Xác nhận ĐP</span>
+          </button>
 
           <button id="btn-open-room-blocks" class="btn btn-sm btn-blocks-trigger" type="button" title="Giữ / khóa phòng chưa muốn mở bán (tự động ẩn khỏi Website)">
             <span>🔒 Khóa phòng</span>
@@ -353,6 +361,7 @@
           <button id="btn-reset-filters" class="btn btn-sm" type="button">Đặt lại</button>
         </div>
 
+        <div id="status-legend-bar" class="status-legend-bar" role="group" aria-label="Chú thích màu trạng thái đặt phòng (nhấn để lọc)"></div>
         <div id="legend-strip" class="legend-strip" role="group" aria-label="Lọc nhanh theo nguồn book"></div>
       </section>
 
@@ -561,13 +570,21 @@
 
           <div class="form-grid">
             <div class="field">
-              <label for="field-deposit-due-date">Hạn cọc (nếu có)</label>
+              <label for="field-deposit-due-date">Hạn đặt cọc (quá hạn sẽ báo đỏ)</label>
               <input id="field-deposit-due-date" class="input" type="date" />
             </div>
             <div class="field">
               <label for="field-payment-due-date">Hạn thanh toán (nếu có)</label>
               <input id="field-payment-due-date" class="input" type="date" />
             </div>
+          </div>
+
+          <div class="cancel-dispute-box" id="pc-cancel-dispute-box">
+            <label class="cancel-dispute-toggle" for="field-cancel-dispute">
+              <input id="field-cancel-dispute" type="checkbox" />
+              <span><strong>🟣 Khách yêu cầu hủy phòng nhưng vướng quy định khách sạn</strong> <small>(Hiển thị màu tím trên lịch)</small></span>
+            </label>
+            <input id="field-cancel-dispute-note" class="input" type="text" placeholder="Ghi chú lý do vướng quy định (VD: Báo hủy sát ngày < 20 ngày, đang thương lượng giữ cọc)..." style="display:none; margin-top:6px;" />
           </div>
 
           <div class="balance-banner">
@@ -1219,7 +1236,8 @@
         </div>
         <div class="modal-footer-right">
           <button id="btn-close-confirm-pdf-2" class="btn" type="button">Đóng</button>
-          <button id="btn-print-confirm-pdf" class="btn btn-primary" type="button">🖨️ In / Lưu file PDF</button>
+          <button id="btn-print-confirm-pdf" class="btn" type="button">🖨️ In nhanh</button>
+          <button id="btn-download-confirm-pdf-native" class="btn btn-primary" type="button" title="Tạo file PDF thật A4 — gửi thẳng Zalo/Email trên điện thoại hoặc tải về PC">📄 Xuất file PDF (ĐT &amp; PC)</button>
         </div>
       </div>
     </div>
@@ -2146,10 +2164,236 @@
     </div>
   </div>
 
+  <!-- Dedicated Booking Confirmation Hub Modal (Shared PC & Mobile — v2.9.0) -->
+  <div id="booking-confirm-hub-modal" class="modal-backdrop bch-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bch-title">
+    <div class="modal-card modal-wide bch-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="bch-title" class="modal-title">📄 Xác nhận đặt phòng &amp; Xuất PDF gửi khách</h2>
+          <div class="modal-subtitle">Lập phiếu đầy đủ thông tin, xuất PDF trực tiếp trên điện thoại/PC và tự động cập nhật màu trạng thái lên Lịch phòng</div>
+        </div>
+        <button id="btn-close-bch" class="btn btn-icon" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="bch-tabs-bar" role="tablist">
+        <button type="button" class="bch-tab-btn active" data-bch-tab="create" role="tab">📝 Lập phiếu Xác nhận đặt phòng</button>
+        <button type="button" class="bch-tab-btn" data-bch-tab="list" role="tab">📋 Danh sách phiếu đã lập</button>
+      </div>
+
+      <!-- TAB 1: Create / Sync Booking Confirmation -->
+      <div id="bch-pane-create" class="modal-body bch-modal-body">
+        <div id="bch-error" class="form-error"></div>
+
+        <!-- 1. Platform / Source -->
+        <div class="bch-section-card">
+          <div class="bch-sec-head">1. Nền tảng đặt phòng &amp; Thông tin khách hàng</div>
+          <div class="field" style="margin-bottom:10px;">
+            <label>Khách đặt từ nền tảng nào *</label>
+            <div id="bch-channel-chips" class="platform-chips"></div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="bch-guest-name">Tên khách hàng / Trưởng đoàn *</label>
+              <input id="bch-guest-name" class="input" type="text" placeholder="VD: Nguyễn Văn An / Đoàn Công ty ABC" required />
+            </div>
+            <div class="field">
+              <label for="bch-phone">Số điện thoại khách</label>
+              <input id="bch-phone" class="input" type="tel" placeholder="VD: 0912 345 678" />
+            </div>
+          </div>
+
+          <div class="form-grid" style="margin-top:8px;">
+            <div class="field" id="bch-wrap-tour-name" style="display:none;">
+              <label for="bch-tour-name">Tên đơn vị / Công ty tour</label>
+              <input id="bch-tour-name" class="input" type="text" placeholder="VD: Vietravel, Saigontourist..." />
+            </div>
+            <div class="field" id="bch-wrap-source-custom" style="display:none;">
+              <label for="bch-source-custom">Tên nền tảng khác</label>
+              <input id="bch-source-custom" class="input" type="text" placeholder="VD: Traveloka, Expedia, Facebook..." />
+            </div>
+            <div class="field">
+              <label for="bch-booking-code">Mã xác nhận / Mã đặt phòng</label>
+              <div style="display:flex; gap:6px;">
+                <input id="bch-booking-code" class="input" type="text" placeholder="Tự động sinh mã..." style="flex:1;" />
+                <button type="button" id="btn-bch-regen-code" class="btn btn-sm" title="Tạo mã mới">↻</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="bch-confirmed-by">Người xác nhận / Lập phiếu</label>
+              <select id="bch-confirmed-by" class="select">
+                <option value="">-- Chọn nhân viên --</option>
+                <option value="Ngọc">Ngọc</option>
+                <option value="Tường Vi">Tường Vi</option>
+                <option value="Trần Bình">Trần Bình</option>
+                <option value="Lan Anh">Lan Anh</option>
+                <option value="Trần Minh">Trần Minh</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Dates & Multi-Category Rooms -->
+        <div class="bch-section-card">
+          <div class="bch-sec-head" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <span>2. Ngày lưu trú &amp; Hạng phòng (tự kiểm tra phòng trống thực tế)</span>
+            <span id="bch-nights-badge" class="bch-nights-pill">1 đêm</span>
+          </div>
+
+          <div class="form-grid" style="margin-bottom:10px;">
+            <div class="field">
+              <label for="bch-checkin">Ngày đến (Check-in) *</label>
+              <input id="bch-checkin" class="input" type="date" required />
+            </div>
+            <div class="field">
+              <label for="bch-checkout">Ngày đi (Check-out) *</label>
+              <input id="bch-checkout" class="input" type="date" required />
+            </div>
+          </div>
+
+          <div id="bch-rows-list" class="bch-rows-list"></div>
+          <div style="margin-top:8px;">
+            <button type="button" id="btn-bch-add-row" class="btn btn-sm">+ Thêm hạng phòng khác vào cùng phiếu</button>
+          </div>
+
+          <div class="form-grid-4" style="margin-top:10px;">
+            <div class="field">
+              <label for="bch-discount">Chiết khấu (%)</label>
+              <input id="bch-discount" class="input" type="number" min="0" max="100" step="1" value="0" />
+            </div>
+            <div class="field">
+              <label for="bch-vat">Thuế VAT</label>
+              <select id="bch-vat" class="select">
+                <option value="0">0% (Chưa VAT)</option>
+                <option value="8">8% (Có VAT)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bch-extrabed-qty">Extra Bed (SL)</label>
+              <input id="bch-extrabed-qty" class="input" type="number" min="0" max="10" value="0" />
+            </div>
+            <div class="field">
+              <label for="bch-extrabed-rate">Giá Extra Bed / đêm</label>
+              <input id="bch-extrabed-rate" class="input" type="text" inputmode="numeric" value="250.000" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Payment Status, Deposit Due Date & Cancel Dispute -->
+        <div class="bch-section-card">
+          <div class="bch-sec-head">3. Trạng thái thanh toán, Hạn đặt cọc &amp; Màu đồng bộ lên Lịch</div>
+          <div class="bch-paymode-grid" role="group" aria-label="Chọn trạng thái thanh toán">
+            <button type="button" class="bch-paymode-btn is-waiting active" data-bch-paymode="waiting_deposit">
+              <span class="bch-pm-dot" style="background:#eab308;"></span>
+              <div>
+                <strong>Chưa thanh toán (Chờ đặt cọc)</strong>
+                <small>Hiển thị màu Vàng nhẹ • Quá hạn báo Đỏ</small>
+              </div>
+            </button>
+            <button type="button" class="bch-paymode-btn is-deposited" data-bch-paymode="deposited">
+              <span class="bch-pm-dot" style="background:#3b82f6;"></span>
+              <div>
+                <strong>Đã đặt cọc (còn nợ khi đến)</strong>
+                <small>Hiển thị màu Xanh dương nhẹ trên lịch</small>
+              </div>
+            </button>
+            <button type="button" class="bch-paymode-btn is-paid" data-bch-paymode="paid_full">
+              <span class="bch-pm-dot" style="background:#16a34a;"></span>
+              <div>
+                <strong>Đã thanh toán đủ 100%</strong>
+                <small>Hiển thị màu Xanh lá nhẹ trên lịch</small>
+              </div>
+            </button>
+          </div>
+
+          <div id="bch-due-wrap" class="bch-sub-panel" style="margin-top:10px;">
+            <div class="form-grid">
+              <div class="field">
+                <label for="bch-deposit-due">📅 Hạn đặt cọc (nếu quá ngày này chưa cọc → tự chuyển Đỏ)</label>
+                <input id="bch-deposit-due" class="input" type="date" />
+              </div>
+              <div class="field">
+                <label>Chọn nhanh hạn đặt cọc</label>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" data-bch-due-offset="0">Hôm nay</button>
+                  <button type="button" class="btn btn-sm" data-bch-due-offset="1">+1 ngày</button>
+                  <button type="button" class="btn btn-sm" data-bch-due-offset="3">+3 ngày</button>
+                  <button type="button" class="btn btn-sm" data-bch-due-offset="7">+7 ngày</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="bch-paid-wrap" class="bch-sub-panel" style="display:none; margin-top:10px;">
+            <div class="field">
+              <label for="bch-paid-amount">Số tiền khách đã đặt cọc (VNĐ)</label>
+              <input id="bch-paid-amount" class="input" type="text" inputmode="numeric" placeholder="VD: 1.000.000" />
+            </div>
+          </div>
+
+          <div class="cancel-dispute-box" style="margin-top:10px;">
+            <label class="cancel-dispute-toggle" for="bch-cancel-dispute">
+              <input id="bch-cancel-dispute" type="checkbox" />
+              <span><strong>🟣 Khách yêu cầu hủy phòng nhưng vướng quy định khách sạn</strong> <small>(Hiển thị màu Tím trên lịch)</small></span>
+            </label>
+            <div id="bch-cancel-note-wrap" style="display:none; margin-top:6px;">
+              <input id="bch-cancel-note" class="input" type="text" placeholder="Lý do vướng quy định (VD: Hủy dưới 20 ngày trước check-in, đang xử lý phí hủy)..." />
+            </div>
+          </div>
+
+          <div class="field" style="margin-top:10px;">
+            <label for="bch-notes">Ghi chú đơn đặt phòng (in trên phiếu &amp; lưu lên lịch)</label>
+            <input id="bch-notes" class="input" type="text" placeholder="VD: Yêu cầu phòng gần nhau, ăn sáng 7h, check-in muộn..." />
+          </div>
+
+          <!-- Live Money Summary + Calendar Color Preview -->
+          <div class="bch-totals-bar">
+            <div class="bch-totals-grid">
+              <div><span>Tạm tính</span><strong id="bch-sum-subtotal">0 đ</strong></div>
+              <div><span>Chiết khấu</span><strong id="bch-sum-discount">0 đ</strong></div>
+              <div><span>VAT</span><strong id="bch-sum-vat">0 đ</strong></div>
+              <div><span>Tổng thanh toán</span><strong id="bch-sum-grand" style="color:var(--accent-primary);">0 đ</strong></div>
+              <div><span>Đã cọc / TT</span><strong id="bch-sum-paid" style="color:var(--status-paid);">0 đ</strong></div>
+              <div><span>Còn lại</span><strong id="bch-sum-left" style="color:var(--status-unpaid);">0 đ</strong></div>
+            </div>
+            <div id="bch-calendar-status-preview" class="bch-status-preview st-waiting-deposit"></div>
+          </div>
+        </div>
+
+        <!-- Inline A4 Preview (collapsible) -->
+        <div id="bch-preview-wrap" class="confirm-pdf-stage" style="display:none; margin-top:10px;">
+          <div id="bch-preview-stage"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Saved Confirmations List -->
+      <div id="bch-pane-list" class="modal-body bch-modal-body" style="display:none;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+          <input id="bch-list-search" class="search-input" type="search" placeholder="Tìm khách, SĐT, mã đặt phòng, số phòng..." style="flex:1; min-width:200px;" />
+        </div>
+        <div id="bch-list-status-filters" class="status-legend-bar" style="margin-bottom:10px;"></div>
+        <div id="bch-saved-list" class="bch-saved-list"></div>
+      </div>
+
+      <div class="modal-footer bch-modal-footer">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" id="btn-bch-reset" class="btn btn-sm">↺ Làm mới</button>
+          <button type="button" id="btn-bch-toggle-preview" class="btn btn-sm">👁 Xem trước phiếu A4</button>
+          <button type="button" id="btn-bch-export-excel" class="btn btn-sm btn-success">📊 Xuất Excel (.xls)</button>
+        </div>
+        <div class="modal-footer-right" style="flex-wrap:wrap;">
+          <button type="button" id="btn-close-bch-2" class="btn">Đóng</button>
+          <button type="button" id="btn-bch-export-pdf" class="btn btn-pdf-export">📄 Xuất PDF gửi khách</button>
+          <button type="button" id="btn-bch-save-sync" class="btn btn-primary">🟡 Lưu chờ đặt cọc &amp; Cập nhật lịch</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Current App Version Badge in Corner (PC & Mobile) -->
   <button type="button" id="pms-app-version-corner" class="pms-version-corner" title="Phiên bản hiện tại Dongvan Hotel PMS — bấm để kiểm tra cập nhật mới nhất">
     <span class="pms-ver-dot"></span>
-    <span id="pms-app-version-text">v2.8.0</span>
+    <span id="pms-app-version-text">v2.9.0</span>
   </button>
 
   <script src="install-app.js"></script>
@@ -2157,6 +2401,7 @@
   <script src="ta-contracts.js"></script>
   <script src="control-audit.js"></script>
   <script src="pms-core.js"></script>
+  <script src="pms-pdf-export.js"></script>
   <script src="folio.js"></script>
   <script src="supabase-config.js"></script>
   <script src="pms-email-notify.js"></script>
@@ -2165,6 +2410,7 @@
   <script src="pms-supabase.js"></script>
   <script src="pms-client.js"></script>
   <script src="app.js"></script>
+  <script src="booking-confirmation-ui.js"></script>
   <script src="deposit-holds-ui.js"></script>
   <script src="finance-ui.js"></script>
   <script src="mobile.js"></script>
