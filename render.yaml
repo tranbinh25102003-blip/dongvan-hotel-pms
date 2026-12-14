@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: dongvan-hotel-pms
+    runtime: docker
+    region: singapore
+    plan: starter
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /api/health
+    disk:
+      name: dongvan-pms-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: PMS_DB_PATH
+        value: /data/hotel-pms.sqlite
+      - key: PMS_SEED_ON_EMPTY
+        value: "false"
+      - key: PMS_AUTH_REQUIRED
+        value: "true"
+      - key: PMS_COOKIE_SECURE
+        value: "true"
+      - key: PMS_AUTH_PASSCODE
+        sync: false
+      - key: PMS_SESSION_SECRET
+        generateValue: true

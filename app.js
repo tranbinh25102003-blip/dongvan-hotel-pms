@@ -52,6 +52,8 @@
     getDormSlotMapForDate,
     getDormOccupiedSlotsInRange,
     getWaitingHoldsByCell,
+    getRoomBlocksByCell,
+    APP_VERSION,
     computeMonthlyFinancials,
     computeCalendarFinanceKPIs,
     getVietnamTodayISO,
@@ -63,6 +65,7 @@
     buildGroupSyncUpdates,
     buildBookingConfirmationData,
     renderBookingConfirmationHtml,
+    renderBookingConfirmationExcelHtml,
     isValidMonthKey,
     formatMonthVN,
     getCurrentMonthKey,
@@ -508,6 +511,8 @@
     const canWriteBookings = userCan("bookings:write");
     const depositHolds = (store && typeof store.getDepositHolds === "function") ? (store.getDepositHolds() || []) : [];
     const waitingHoldsByCell = getWaitingHoldsByCell(depositHolds, state.bookings, state.year, state.month);
+    const roomBlocks = (store && typeof store.getRoomBlocks === "function") ? (store.getRoomBlocks() || []) : [];
+    const roomBlocksByCell = typeof getRoomBlocksByCell === "function" ? getRoomBlocksByCell(roomBlocks, state.year, state.month) : new Map();
     const bodyParts = [];
 
     ROOM_SECTIONS.forEach((section) => {
@@ -605,6 +610,19 @@
           }
 
           if (bksAll.length === 0) {
+            const cellBlocks = roomBlocksByCell.get(`${room.id}|${dt.iso}`) || [];
+            if (cellBlocks.length > 0 && !pasteMode) {
+              const blk = cellBlocks[0];
+              const shortReason = blk.reason && blk.reason.length > 14 ? `${blk.reason.slice(0, 14)}…` : (blk.reason || "Chưa bán");
+              const blkTitle = `🔒 P.${room.name} đang khóa bán (${formatDateVN(blk.startDate)} → ${formatDateVN(blk.endDate)}) • Lý do: ${blk.reason} • Đã ẩn khỏi Website — Nhấn để sửa hoặc mở bán lại`;
+              bodyParts.push(`<td class="${baseCls.concat("is-blocked-room").join(" ")}" data-room="${room.id}" data-date="${dt.iso}" data-block-id="${escapeHtml(blk.id)}" title="${escapeHtml(blkTitle)}">
+                <div class="cal-blocked-pill">
+                  <span class="cal-blocked-icon">🔒 Khóa bán</span>
+                  <span class="cal-blocked-reason">${escapeHtml(shortReason)}</span>
+                </div>
+              </td>`);
+              return;
+            }
             const cellHolds = waitingHoldsByCell.get(`${room.id}|${dt.iso}`) || [];
             const holdCount = cellHolds.length;
             const anyConflict = cellHolds.some((x) => x.evalStatus && x.evalStatus.hasConflict);
@@ -694,6 +712,9 @@
     if (window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.updateGlobalBadges === "function") {
       window.PMSDepositHoldsUI.updateGlobalBadges();
     }
+    if (window.PMSRoomBlocksUI && typeof window.PMSRoomBlocksUI.updateBadge === "function") {
+      window.PMSRoomBlocksUI.updateBadge();
+    }
     if (window.PMSFinanceApp && typeof window.PMSFinanceApp.updateSidebarBadges === "function") {
       window.PMSFinanceApp.updateSidebarBadges();
     }
@@ -747,9 +768,13 @@
       hideTooltip();
       const roomId = td.dataset.room, dateISO = td.dataset.date, bookingId = td.dataset.bookingId;
       const holdCount = Number(td.dataset.holdCount) || 0;
+      const blockId = td.dataset.blockId || "";
       if (roomId === "DORM") openDormBoard(dateISO);
       else if (bookingId) openBookingModal({ bookingId });
       else if (state.copiedBooking) pasteBookingIntoCell(roomId, dateISO);
+      else if (blockId && window.PMSRoomBlocksUI && typeof window.PMSRoomBlocksUI.openModal === "function") {
+        window.PMSRoomBlocksUI.openModal({ editId: blockId });
+      }
       else if (holdCount > 0 && window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.openForCell === "function") {
         window.PMSDepositHoldsUI.openForCell(roomId, dateISO);
       }
@@ -1409,8 +1434,26 @@
     showToast("Đã tải file phiếu xác nhận (.html) — mở file và nhấn In → Lưu PDF bất cứ lúc nào");
   }
 
+  function downloadConfirmationExcel() {
+    renderConfirmationPdfPreview();
+    const data = confirmPdfState.lastData;
+    if (!data || typeof renderBookingConfirmationExcelHtml !== "function") return;
+    const xlsHtml = renderBookingConfirmationExcelHtml(data);
+    const blob = new Blob([xlsHtml], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Xac-nhan-dat-phong-${buildConfirmationSlug(data)}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    showToast("✓ Đã xuất file Excel Xác nhận đặt phòng (.xls) đầy đủ SĐT khách!");
+  }
+
   window.PMSConfirmationModal = {
-    open: openConfirmationPdfModal
+    open: openConfirmationPdfModal,
+    downloadExcel: downloadConfirmationExcel
   };
 
   /* -------------------- Operating Costs & COGS Controller (Shared PC & Mobile) -------------------- */
@@ -3338,10 +3381,12 @@
     if ($("pc-user-full")) $("pc-user-full").textContent = staffName || (status.mode === "local" ? "Máy trực ca (chế độ cục bộ)" : "Tài khoản trực ca");
     if ($("pc-user-role-badge")) $("pc-user-role-badge").textContent = roleLabel;
     if ($("btn-user-menu")) $("btn-user-menu").title = `${displayName} • ${roleLabel} — Giao diện & Đăng xuất`;
+    const verStr = (status.runningVersion && status.runningVersion.appVersion) || APP_VERSION || "2.8.0";
     if ($("sidebar-version-label")) {
-      $("sidebar-version-label").textContent = status.runningVersion && status.runningVersion.appVersion
-        ? `Dongvan PMS v${status.runningVersion.appVersion}`
-        : "Dongvan PMS";
+      $("sidebar-version-label").textContent = `Dongvan PMS v${verStr}`;
+    }
+    if ($("pms-app-version-text")) {
+      $("pms-app-version-text").textContent = `v${verStr}`;
     }
   }
 
@@ -5340,6 +5385,9 @@
     });
     $("btn-print-confirm-pdf").addEventListener("click", printConfirmationPdf);
     $("btn-download-confirm-html").addEventListener("click", downloadConfirmationHtml);
+    if ($("btn-download-confirm-excel")) {
+      $("btn-download-confirm-excel").addEventListener("click", downloadConfirmationExcel);
+    }
 
     const closeModal = (id) => {
       $(id).classList.remove("open");
@@ -5675,8 +5723,21 @@
     window.PMSAppBridge = {
       openBookingModal,
       showToast,
-      renderAll
+      renderAll,
+      refreshCalendar: renderAll
     };
+
+    if ($("pms-app-version-corner")) {
+      $("pms-app-version-corner").addEventListener("click", () => {
+        const st = typeof store.getStatus === "function" ? store.getStatus() : {};
+        const ver = (st.runningVersion && st.runningVersion.appVersion) || APP_VERSION || "2.8.0";
+        if (typeof store.checkAppVersion === "function") store.checkAppVersion();
+        if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistration) {
+          navigator.serviceWorker.getRegistration().then((reg) => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
+        }
+        showToast(`Dongvan Hotel PMS phiên bản v${ver} — đã kiểm tra cập nhật mới nhất!`);
+      });
+    }
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {

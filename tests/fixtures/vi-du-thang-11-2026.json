@@ -1,0 +1,179 @@
+{
+  "format": "dongvan-journal-v1",
+  "enterprise": "Khách sạn mẫu (dữ liệu giả)",
+  "from": "2026-11-01",
+  "to": "2026-11-30",
+  "currency": "VND",
+  "complete": true,
+  "notes": [
+    {
+      "title": "Phạm vi",
+      "text": "Dữ liệu huấn luyện một khách sạn. Chi phí thuế là giá trị giả định của ví dụ."
+    }
+  ],
+  "opening": {
+    "cash": 10000000,
+    "ar": 0,
+    "inventory": 0,
+    "otherCurrent": 0,
+    "fixed": 0,
+    "depreciation": 0,
+    "longAssets": 0,
+    "ap": 0,
+    "deposits": 0,
+    "taxes": 0,
+    "wages": 0,
+    "shortDebt": 0,
+    "longDebt": 0,
+    "capital": -10000000,
+    "retained": 0,
+    "otherEquity": 0
+  },
+  "entries": [
+    {
+      "date": "2026-11-05",
+      "id": "DV01",
+      "lines": [
+        {
+          "account": "ar",
+          "debit": 3000000
+        },
+        {
+          "account": "room",
+          "credit": 3000000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "PT01",
+      "flow": "operating",
+      "lines": [
+        {
+          "account": "cash",
+          "debit": 1000000
+        },
+        {
+          "account": "ar",
+          "credit": 1000000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "COC01",
+      "flow": "operating",
+      "lines": [
+        {
+          "account": "cash",
+          "debit": 500000
+        },
+        {
+          "account": "deposits",
+          "credit": 500000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "NCC01",
+      "lines": [
+        {
+          "account": "cogs",
+          "debit": 700000
+        },
+        {
+          "account": "ap",
+          "credit": 700000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "PC01",
+      "flow": "operating",
+      "lines": [
+        {
+          "account": "ap",
+          "debit": 200000
+        },
+        {
+          "account": "cash",
+          "credit": 200000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "TS01",
+      "flow": "investing",
+      "lines": [
+        {
+          "account": "fixed",
+          "debit": 1500000
+        },
+        {
+          "account": "cash",
+          "credit": 1500000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "VAY01",
+      "flow": "financing",
+      "lines": [
+        {
+          "account": "cash",
+          "debit": 2000000
+        },
+        {
+          "account": "longDebt",
+          "credit": 2000000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "KH01",
+      "lines": [
+        {
+          "account": "admin",
+          "debit": 100000
+        },
+        {
+          "account": "depreciation",
+          "credit": 100000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "T01",
+      "lines": [
+        {
+          "account": "incomeTax",
+          "debit": 300000
+        },
+        {
+          "account": "taxes",
+          "credit": 300000
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "id": "CQ01",
+      "lines": [
+        {
+          "account": "cash",
+          "debit": 90000
+        },
+        {
+          "account": "cash",
+          "credit": 90000
+        }
+      ]
+    }
+  ]
+}

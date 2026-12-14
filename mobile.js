@@ -271,13 +271,17 @@
             </div>
           </div>
 
-          <div style="display:flex; gap:8px; align-items:stretch;">
-            <button id="m-btn-open-holds" class="m-holds-btn" style="flex:1;" type="button" title="Danh sách đoàn chờ cọc">
+          <div style="display:flex; gap:6px; align-items:stretch;">
+            <button id="m-btn-open-room-blocks" class="m-holds-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Giữ / khóa phòng chưa muốn mở bán">
+              <span>🔒 Khóa</span>
+              <span id="m-blocks-count-pill" class="m-holds-badge" style="display:none;">0</span>
+            </button>
+            <button id="m-btn-open-holds" class="m-holds-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Danh sách đoàn chờ cọc">
               <span>⏳ Chờ cọc</span>
               <span id="m-holds-badge" class="m-holds-badge" style="display:none;">0</span>
             </button>
-            <button id="m-btn-open-notifications" class="m-holds-btn m-notif-btn" style="flex:1;" type="button" title="Trung tâm thông báo đặt phòng mới &amp; giữ phòng 15p">
-              <span>🔔 Thông báo</span>
+            <button id="m-btn-open-notifications" class="m-holds-btn m-notif-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Trung tâm thông báo đặt phòng mới &amp; giữ phòng 15p">
+              <span>🔔 Báo</span>
               <span id="m-notif-badge" class="m-holds-badge is-conflict" style="display:none;">0</span>
             </button>
           </div>

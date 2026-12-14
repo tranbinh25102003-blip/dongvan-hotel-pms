@@ -27,6 +27,8 @@
   const ISSUES_KEY = "ks_pms_issues_v1";
   const ACCOUNTS_KEY = "ks_pms_accounts_v1";
   const DEPOSIT_HOLDS_KEY = "ks_pms_deposit_holds_v1";
+  const ROOM_BLOCKS_KEY = "ks_pms_room_blocks_v1";
+  const APP_VERSION = "2.8.0";
   const MAX_AUDIT_ENTRIES = 300;
   const MAX_AUTOBACKUPS = 30;
   const MAX_AMOUNT_VND = 10000000000; // 10 billion VND safety cap
@@ -1708,6 +1710,11 @@
     const paymentLeft = Math.max(0, grandTotal - depositAmount);
 
     const recipientName = String(leadRegular.guestName || "").trim() || "Ms/Mr";
+    const recipientPhone = String(
+      leadRegular.phone ||
+      (scopeBookings.find((b) => b && String(b.phone || "").trim()) || {}).phone ||
+      ""
+    ).trim();
     const unitName = String(
       leadRegular.tourName ||
       (leadRegular.channelKey === "walkin" ? "" : (leadRegular.sourceName || ""))
@@ -1719,6 +1726,7 @@
       issueDateISO,
       issueDateVN: formatDateVN(issueDateISO),
       recipientName,
+      recipientPhone,
       unitName,
       bookingCode,
       transferNote: bookingCode || recipientName,
@@ -1785,14 +1793,19 @@
           <td class="bc-meta-lbl-r">Người gửi: <strong>${escapeHtml(data.senderName)}</strong></td>
         </tr>
         <tr>
+          <td class="bc-meta-lbl">Số điện thoại khách:</td>
+          <td class="bc-meta-val"><strong>${escapeHtml(data.recipientPhone || "—")}</strong></td>
+          <td class="bc-meta-lbl-r">Điện thoại KS: 0912122721 - 0912251169</td>
+        </tr>
+        <tr>
           <td class="bc-meta-lbl">Đơn vị:</td>
           <td class="bc-meta-val">${escapeHtml(data.unitName)}</td>
-          <td class="bc-meta-lbl-r">Điện thoại: 0912122721 - 0912251169</td>
+          <td class="bc-meta-lbl-r">Email: Dongvanvilleduhmong@gmail.com</td>
         </tr>
         <tr>
           <td class="bc-meta-lbl">Mã số đặt phòng/Code:</td>
           <td class="bc-meta-val"><strong>${escapeHtml(data.bookingCode)}</strong></td>
-          <td class="bc-meta-lbl-r">Email: Dongvanvilleduhmong@gmail.com</td>
+          <td class="bc-meta-lbl-r"></td>
         </tr>
       </table>
 
@@ -1975,6 +1988,130 @@
     <button class="bc-standalone-btn" onclick="window.print()">🖨️ In / Lưu thành PDF (A4)</button>
   </div>
   ${sheetInner}
+</body>
+</html>`;
+  }
+
+  function renderBookingConfirmationExcelHtml(data) {
+    if (!data) return "";
+    const txt = (v) => escapeHtml(v == null ? "" : String(v));
+    const num = (v) => Math.round(Number(v) || 0);
+    const rowsHtml = (data.rows || []).map((r) => `
+      <tr>
+        <td style="text-align:center;">${r.stt}</td>
+        <td style="text-align:center; mso-number-format:'\\@';">${txt(r.arrivalVN)}</td>
+        <td style="text-align:center; mso-number-format:'\\@';">${txt(r.departureVN)}</td>
+        <td>${txt(r.roomCategory)}</td>
+        <td style="text-align:center;">${r.noOfRooms === "" ? "" : r.noOfRooms}</td>
+        <td style="text-align:center;">${r.noOfNights}</td>
+        <td style="text-align:center;">${r.noOfPax}</td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(r.roomRate)}</td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(r.totalAmount)}</td>
+      </tr>`).join("");
+
+    return `\uFEFF<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="UTF-8" />
+<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>XacNhanDatPhong</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+<style>
+  body { font-family: "Times New Roman", serif; font-size: 11pt; color: #111; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 5px 7px; vertical-align: middle; }
+  .grid td, .grid th { border: 1px solid #333; }
+  .grid th { background: #f3ece1; font-weight: bold; text-align: center; }
+  .title { font-size: 15pt; font-weight: bold; text-align: center; color: #6B2D1F; }
+  .sub { font-size: 10.5pt; text-align: center; }
+  .sum-row td { background: #faf6f0; font-weight: bold; }
+  .left-row td { background: #fef3c7; font-weight: bold; color: #92400e; }
+</style>
+</head>
+<body>
+  <table>
+    <tr><td colspan="9" class="title">DONGVAN VILLE DU H'MONG HOTEL</td></tr>
+    <tr><td colspan="9" class="sub">Địa chỉ: Tổ 5, xã Đồng Văn, tỉnh Tuyên Quang | Tel: 0219.3856885 | Email: Dongvanvilleduhmong@gmail.com</td></tr>
+    <tr><td colspan="9" style="text-align:right; font-style:italic;">Ngày lập phiếu: ${txt(data.issueDateVN)}</td></tr>
+    <tr><td colspan="9" class="title" style="padding:10px 0;">XÁC NHẬN ĐẶT PHÒNG (BOOKING CONFIRMATION)</td></tr>
+    <tr>
+      <td colspan="2"><strong>Người nhận (Guest):</strong></td>
+      <td colspan="3"><strong>${txt(data.recipientName)}</strong></td>
+      <td colspan="2"><strong>Người gửi (Sender):</strong></td>
+      <td colspan="2">${txt(data.senderName)}</td>
+    </tr>
+    <tr>
+      <td colspan="2"><strong>Số điện thoại khách (Tel):</strong></td>
+      <td colspan="3" style="mso-number-format:'\\@'; font-weight:bold;">${txt(data.recipientPhone || "—")}</td>
+      <td colspan="2"><strong>Điện thoại khách sạn:</strong></td>
+      <td colspan="2" style="mso-number-format:'\\@';">0912122721 - 0912251169</td>
+    </tr>
+    <tr>
+      <td colspan="2"><strong>Đơn vị / Nguồn:</strong></td>
+      <td colspan="3">${txt(data.unitName)}</td>
+      <td colspan="2"><strong>Email khách sạn:</strong></td>
+      <td colspan="2">Dongvanvilleduhmong@gmail.com</td>
+    </tr>
+    <tr>
+      <td colspan="2"><strong>Mã số đặt phòng / Code:</strong></td>
+      <td colspan="7" style="mso-number-format:'\\@'; font-weight:bold;">${txt(data.bookingCode)}</td>
+    </tr>
+    <tr><td colspan="9" style="text-align:right; font-style:italic;">ĐVT: VNĐ</td></tr>
+  </table>
+
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>STT</th>
+        <th>Ngày đến<br/>Arrival</th>
+        <th>Ngày đi<br/>Departure</th>
+        <th>Loại phòng<br/>Room category</th>
+        <th>Số lượng<br/>Rooms</th>
+        <th>Số đêm<br/>Nights</th>
+        <th>Số khách<br/>Pax</th>
+        <th>Đơn giá<br/>Rate</th>
+        <th>Thành tiền<br/>Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+      <tr class="sum-row">
+        <td colspan="4" style="text-align:center;">Tổng trước thuế / Subtotal</td>
+        <td style="text-align:center;">${data.totalRooms || ""}</td>
+        <td></td>
+        <td style="text-align:center;">${data.totalPax}</td>
+        <td></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.subtotalAmount)}</td>
+      </tr>
+      <tr>
+        <td colspan="4" style="text-align:center;">Chiết khấu / Discount (${data.discountPercent}%)</td>
+        <td colspan="4"></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.discountAmount)}</td>
+      </tr>
+      <tr>
+        <td colspan="4" style="text-align:center;">Thuế VAT (${data.vatPercent}%)</td>
+        <td colspan="4"></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.vatAmount)}</td>
+      </tr>
+      <tr class="sum-row">
+        <td colspan="4" style="text-align:center;">Tổng thanh toán / Grand Total</td>
+        <td colspan="4"></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.grandTotal)}</td>
+      </tr>
+      <tr>
+        <td colspan="4" style="text-align:center;">Đã đặt cọc / Deposit (${data.depositPercent}%)</td>
+        <td colspan="4"></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.depositAmount)}</td>
+      </tr>
+      <tr class="left-row">
+        <td colspan="4" style="text-align:center;">Còn phải thanh toán / Payment Left</td>
+        <td colspan="4"></td>
+        <td style="text-align:right; mso-number-format:'#,##0';">${num(data.paymentLeft)}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table style="margin-top:10px;">
+    <tr><td colspan="9"><strong>Thông tin chuyển khoản BIDV:</strong> Công ty cổ phần phát triển đầu tư ABT Việt Nam | STK: <strong style="mso-number-format:'\\@';">8695558888</strong> | Nội dung CK: <strong>${txt(data.transferNote)}</strong></td></tr>
+    <tr><td colspan="9"><strong>Giờ nhận/trả phòng:</strong> Nhận phòng sau 14:00 • Trả phòng trước 12:00 • Bao gồm Buffet sáng Tầng 5 (06:30 – 09:30)</td></tr>
+  </table>
 </body>
 </html>`;
   }
@@ -3561,6 +3698,104 @@
     return map;
   }
 
+  /* -------------------- Room Blocks / Stop-Sell Locks (Giữ / Khóa phòng chưa bán) -------------------- */
+  function sanitizeRoomBlock(raw) {
+    if (!raw || typeof raw !== "object") {
+      return { ok: false, error: "Dữ liệu khóa phòng không hợp lệ." };
+    }
+    const validRegularSet = new Set(ROOMS.filter((r) => !r.isDorm).map((r) => r.id));
+    const rawRooms = Array.isArray(raw.roomIds)
+      ? raw.roomIds
+      : (raw.roomId ? [raw.roomId] : []);
+    const roomIds = [...new Set(rawRooms.map((x) => String(x || "").trim()).filter((x) => validRegularSet.has(x)))];
+    if (!roomIds.length) {
+      return { ok: false, error: "Vui lòng chọn ít nhất 1 phòng cần giữ / khóa." };
+    }
+    const startDate = String(raw.startDate || "").slice(0, 10);
+    const endDate = String(raw.endDate || "").slice(0, 10);
+    if (!isValidISODate(startDate) || !isValidISODate(endDate) || endDate <= startDate) {
+      return { ok: false, error: "Ngày bắt đầu / kết thúc khóa phòng không hợp lệ (ngày kết thúc phải sau ngày bắt đầu)." };
+    }
+    const nights = diffNights(startDate, endDate);
+    if (nights < 1 || nights > MAX_NIGHTS) {
+      return { ok: false, error: "Khoảng thời gian khóa phòng phải từ 1 đến 365 đêm." };
+    }
+    const status = raw.status === "released" ? "released" : "active";
+    const nowIso = new Date().toISOString();
+    const id = sanitizeText(raw.id, 64) || `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const reason = sanitizeText(raw.reason, 200) || "Chưa mở bán";
+    return {
+      ok: true,
+      block: {
+        id,
+        roomIds,
+        startDate,
+        endDate,
+        reason,
+        status,
+        createdAt: sanitizeText(raw.createdAt, 40) || nowIso,
+        createdBy: sanitizeText(raw.createdBy, 60),
+        updatedAt: sanitizeText(raw.updatedAt, 40) || nowIso
+      }
+    };
+  }
+
+  function sanitizeRoomBlocksList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const res = sanitizeRoomBlock(rawList[i]);
+      if (res.ok && !seen.has(res.block.id)) {
+        seen.add(res.block.id);
+        out.push(res.block);
+      }
+    }
+    return out;
+  }
+
+  function getRoomBlocksByCell(blocks = [], year, month) {
+    const map = new Map();
+    const list = Array.isArray(blocks) ? blocks : [];
+    if (!list.length) return map;
+    const daysInMonth = getDaysInMonth(year, month);
+    const monthStart = formatDateISO(year, month, 1);
+    const monthEndExcl = addDaysISO(formatDateISO(year, month, daysInMonth), 1);
+
+    for (let i = 0; i < list.length; i++) {
+      const blk = list[i];
+      if (!blk || blk.status !== "active") continue;
+      if (!datesOverlap(blk.startDate, blk.endDate, monthStart, monthEndExcl)) continue;
+      const startISO = blk.startDate > monthStart ? blk.startDate : monthStart;
+      const endISO = blk.endDate < monthEndExcl ? blk.endDate : monthEndExcl;
+      let cursor = startISO;
+      let guard = 0;
+      while (cursor < endISO && guard < 40) {
+        for (let r = 0; r < blk.roomIds.length; r++) {
+          const key = `${blk.roomIds[r]}|${cursor}`;
+          if (!map.has(key)) map.set(key, []);
+          map.get(key).push(blk);
+        }
+        cursor = addDaysISO(cursor, 1);
+        guard += 1;
+      }
+    }
+    return map;
+  }
+
+  function getActiveBlockedRoomIdsForRange(blocks = [], checkin, checkout) {
+    const set = new Set();
+    const list = Array.isArray(blocks) ? blocks : [];
+    if (!isValidISODate(checkin) || !isValidISODate(checkout) || checkout <= checkin) return set;
+    for (let i = 0; i < list.length; i++) {
+      const blk = list[i];
+      if (!blk || blk.status !== "active") continue;
+      if (!datesOverlap(blk.startDate, blk.endDate, checkin, checkout)) continue;
+      for (let r = 0; r < blk.roomIds.length; r++) set.add(blk.roomIds[r]);
+    }
+    return set;
+  }
+
   function buildBookingsFromDepositHold(hold, actorName = "") {
     const checked = sanitizeDepositHold(hold);
     if (!checked.ok) return { ok: false, error: checked.error, bookings: [] };
@@ -4714,6 +4949,72 @@
       return { ok: true, hold, depositHolds: saved.depositHolds };
     }
 
+    function getRoomBlocks() {
+      try {
+        const raw = storageAdapter.getItem(ROOM_BLOCKS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.blocks) ? parsed.blocks : []);
+        return sanitizeRoomBlocksList(list);
+      } catch {
+        return [];
+      }
+    }
+
+    function saveRoomBlocksList(blocks) {
+      const clean = sanitizeRoomBlocksList(blocks);
+      try {
+        storageAdapter.setItem(ROOM_BLOCKS_KEY, JSON.stringify({ blocks: clean, updatedAt: new Date().toISOString() }));
+        return { ok: true, roomBlocks: clean };
+      } catch (err) {
+        return { ok: false, error: `Không thể lưu danh sách phòng đang khóa: ${err && err.message ? err.message : "lỗi bộ nhớ"}` };
+      }
+    }
+
+    function saveRoomBlock(rawBlock, opts = {}) {
+      const current = getRoomBlocks();
+      const existing = rawBlock && rawBlock.id ? current.find((b) => b.id === rawBlock.id) : null;
+      const nowIso = new Date().toISOString();
+      const merged = {
+        ...(existing || {}),
+        ...(rawBlock || {}),
+        createdAt: existing ? existing.createdAt : nowIso,
+        createdBy: existing ? existing.createdBy : sanitizeText(opts.actorName || (rawBlock && rawBlock.createdBy), 60),
+        updatedAt: nowIso
+      };
+      const sanitized = sanitizeRoomBlock(merged);
+      if (!sanitized.ok) return { ok: false, code: "VALIDATION_ERROR", error: sanitized.error };
+      const block = sanitized.block;
+      const next = existing
+        ? current.map((b) => (b.id === block.id ? block : b))
+        : [block, ...current];
+      const saved = saveRoomBlocksList(next);
+      if (!saved.ok) return saved;
+      appendAudit({
+        action: existing ? "ROOM_BLOCK_UPDATE" : "ROOM_BLOCK_CREATE",
+        blockId: block.id,
+        actorName: sanitizeText(opts.actorName, 60),
+        summary: `${block.status === "released" ? "Mở bán lại" : (existing ? "Cập nhật khóa" : "Khóa chưa bán")} ${block.roomIds.map((r) => `P.${r}`).join(", ")} (${formatDateVN(block.startDate)} → ${formatDateVN(block.endDate)}) — ${block.reason}`
+      });
+      return { ok: true, block, roomBlocks: saved.roomBlocks };
+    }
+
+    function deleteRoomBlock(blockId, opts = {}) {
+      const current = getRoomBlocks();
+      const target = current.find((b) => b.id === blockId);
+      if (!target) return { ok: false, code: "NOT_FOUND", error: "Không tìm thấy mục khóa phòng." };
+      const next = current.filter((b) => b.id !== blockId);
+      const saved = saveRoomBlocksList(next);
+      if (!saved.ok) return saved;
+      appendAudit({
+        action: "ROOM_BLOCK_DELETE",
+        blockId: target.id,
+        actorName: sanitizeText(opts.actorName, 60),
+        summary: `Mở bán lại ${target.roomIds.map((r) => `P.${r}`).join(", ")} (${formatDateVN(target.startDate)} → ${formatDateVN(target.endDate)})`
+      });
+      return { ok: true, deletedId: blockId, roomBlocks: saved.roomBlocks };
+    }
+
     function deleteDepositHold(holdId, opts = {}) {
       const current = getDepositHolds();
       const target = current.find((h) => h.id === holdId);
@@ -4838,6 +5139,10 @@
       saveDepositHold,
       deleteDepositHold,
       promoteDepositHold,
+      getRoomBlocks,
+      saveRoomBlocksList,
+      saveRoomBlock,
+      deleteRoomBlock,
       checkoutBooking,
       saveBooking,
       deleteBooking,
@@ -7684,6 +7989,13 @@
     getConfirmationRoomCategoryName,
     buildBookingConfirmationData,
     renderBookingConfirmationHtml,
+    renderBookingConfirmationExcelHtml,
+    APP_VERSION,
+    ROOM_BLOCKS_KEY,
+    sanitizeRoomBlock,
+    sanitizeRoomBlocksList,
+    getRoomBlocksByCell,
+    getActiveBlockedRoomIdsForRange,
     COST_CALC_MODES,
     DEFAULT_COST_ITEMS,
     createDefaultOperatingCostsState,

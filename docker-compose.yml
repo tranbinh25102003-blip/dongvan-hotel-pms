@@ -1,0 +1,43 @@
+services:
+  pms:
+    build: .
+    container_name: dongvan-hotel-pms
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      PMS_DB_PATH: /data/hotel-pms.sqlite
+      PMS_SEED_ON_EMPTY: "false"
+      PMS_AUTH_REQUIRED: "true"
+      PMS_COOKIE_SECURE: "true"
+      PMS_AUTH_PASSCODE: "${PMS_AUTH_PASSCODE:?Set PMS_AUTH_PASSCODE in .env}"
+      PMS_SESSION_SECRET: "${PMS_SESSION_SECRET:-}"
+    volumes:
+      - pms_sqlite_data:/data
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: dongvan-hotel-https
+    restart: unless-stopped
+    depends_on:
+      pms:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pms_sqlite_data:
+  caddy_data:
+  caddy_config:

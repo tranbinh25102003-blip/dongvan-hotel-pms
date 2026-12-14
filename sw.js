@@ -6,7 +6,7 @@
      so existing home-screen icons ALWAYS load the newest deployed version.
    ========================================================================== */
 
-const CACHE_NAME = "dongvan-hotel-shell-v32";
+const CACHE_NAME = "dongvan-hotel-shell-v33";
 const isHotelCache = key => /^dongvan-hotel-shell-v[0-9]+$/.test(key);
 const PRECACHE_URLS = [
   "./",
@@ -26,6 +26,7 @@ const PRECACHE_URLS = [
   "./supabase-config.js",
   "./pms-email-notify.js",
   "./pms-notifications.js",
+  "./room-blocks-ui.js",
   "./pms-supabase.js",
   "./pms-client.js",
   "./app.js",
@@ -88,7 +89,9 @@ self.addEventListener("push", (event) => {
       icon: "./icon-192.png",
       badge: "./icon-192.png",
       tag: data.tag || "dvh-push",
-      vibrate: [200, 100, 200],
+      renotify: true,
+      requireInteraction: true,
+      vibrate: [240, 100, 240, 100, 360],
       data: data.data || { url: "./" }
     })
   );

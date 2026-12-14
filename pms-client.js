@@ -65,6 +65,7 @@
     let stateCache = {
       bookings: [],
       depositHolds: [],
+      roomBlocks: [],
       auditLogs: [],
       autoBackups: [],
       hasRollbackBackup: false,
@@ -166,6 +167,7 @@
       return {
         bookings: stateCache.bookings,
         depositHolds: getCurrentRole() === "housekeeping" ? [] : stateCache.depositHolds,
+        roomBlocks: getCurrentRole() === "housekeeping" ? [] : stateCache.roomBlocks,
         auditLogs: stateCache.auditLogs,
         autoBackups: stateCache.autoBackups,
         hasRollbackBackup: stateCache.hasRollbackBackup,
@@ -267,6 +269,9 @@
       if (Array.isArray(data.depositHolds)) {
         stateCache.depositHolds = getCurrentRole() === "housekeeping" ? [] : Core.sanitizeDepositHoldsList(data.depositHolds);
       }
+      if (Array.isArray(data.roomBlocks)) {
+        stateCache.roomBlocks = getCurrentRole() === "housekeeping" ? [] : Core.sanitizeRoomBlocksList(data.roomBlocks);
+      }
       if (Array.isArray(data.auditLogs)) stateCache.auditLogs = data.auditLogs;
       if (Array.isArray(data.autoBackups)) stateCache.autoBackups = data.autoBackups;
       if (typeof data.hasRollbackBackup === "boolean") stateCache.hasRollbackBackup = data.hasRollbackBackup;
@@ -366,6 +371,9 @@
       stateCache.bookings = localStore.getBookings();
       if (typeof localStore.getDepositHolds === "function") {
         stateCache.depositHolds = localStore.getDepositHolds();
+      }
+      if (typeof localStore.getRoomBlocks === "function") {
+        stateCache.roomBlocks = localStore.getRoomBlocks();
       }
       stateCache.auditLogs = localStore.getAuditLogs();
       stateCache.autoBackups = localStore.getAutoBackups();
@@ -926,6 +934,41 @@
       }
       const actorName = (authState.user && authState.user.staffName) || opts.actorName || "";
       const res = await Core.runWithCrossTabLock(() => localStore.deleteDepositHold(holdId, { ...opts, actorName }));
+      if (res.ok) syncFromLocalCache("local_commit");
+      return res;
+    }
+
+    async function saveRoomBlock(payload, opts = {}) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền giữ / khóa phòng chưa bán." };
+      }
+      if (mode === "server") {
+        return serverMutate("/api/room-blocks", "POST", { block: payload });
+      }
+      const actorName = (authState.user && authState.user.staffName) || opts.actorName || "";
+      const res = await Core.runWithCrossTabLock(() => localStore.saveRoomBlock(payload, { ...opts, actorName }));
+      if (res.ok) syncFromLocalCache("local_commit");
+      return res;
+    }
+
+    async function deleteRoomBlock(blockId, opts = {}) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền mở bán lại phòng." };
+      }
+      if (mode === "server") {
+        return serverMutate(`/api/room-blocks/${encodeURIComponent(blockId)}`, "DELETE", {});
+      }
+      const actorName = (authState.user && authState.user.staffName) || opts.actorName || "";
+      const res = await Core.runWithCrossTabLock(() => localStore.deleteRoomBlock(blockId, { ...opts, actorName }));
+      if (res.ok) syncFromLocalCache("local_commit");
+      return res;
+    }
+
+    async function saveRoomBlocksList(blocks) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Không có quyền cập nhật khóa phòng." };
+      }
+      const res = await Core.runWithCrossTabLock(() => localStore.saveRoomBlocksList(blocks));
       if (res.ok) syncFromLocalCache("local_commit");
       return res;
     }
@@ -2609,6 +2652,7 @@
       getSnapshot,
       getBookings: () => stateCache.bookings,
       getDepositHolds: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.depositHolds),
+      getRoomBlocks: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.roomBlocks),
       getAuditLogs: () => stateCache.auditLogs,
       getAutoBackups: () => stateCache.autoBackups,
       hasRollbackBackup: () => stateCache.hasRollbackBackup,
@@ -2666,6 +2710,9 @@
       saveDepositHold,
       deleteDepositHold,
       promoteDepositHold,
+      saveRoomBlock,
+      deleteRoomBlock,
+      saveRoomBlocksList,
       inspectImportPreview,
       exportUnifiedBackup,
       restoreFromImport,

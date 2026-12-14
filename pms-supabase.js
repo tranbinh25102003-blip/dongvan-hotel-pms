@@ -25,8 +25,9 @@
   const BROADCAST_CHANNEL_NAME = "dongvan_pms_sync_v1";
   const HEARTBEAT_INTERVAL_MS = 15000;
   const HEARTBEAT_TIMEOUT_MS = 5000;
-  const DEGRADED_PROBE_MS = 3500;
-  const HEALTHY_PROBE_MS = 12000;
+  const DEGRADED_PROBE_MS = 2500;
+  const HEALTHY_PROBE_MS = 8000;
+  const BACKGROUND_PROBE_MS = 15000;
 
   function normalizeBaseUrl(rawUrl) {
     return String(rawUrl || "")
@@ -55,6 +56,7 @@
     let lastIssuesUpdatedAt = "";
     let lastAccountsUpdatedAt = "";
     let lastDepositHoldsUpdatedAt = "";
+    let lastRoomBlocksUpdatedAt = "";
     let financeLoadState = "loading"; // "loading" | "loaded" | "error"
     let financeLoadError = "";
     let staffAuthAvailable = null; // null = unknown, true = pgcrypto RPCs installed, false = legacy Supabase Auth only
@@ -124,6 +126,7 @@
     let stateCache = {
       bookings: [],
       depositHolds: [],
+      roomBlocks: [],
       auditLogs: [],
       autoBackups: [],
       hasRollbackBackup: false,
@@ -308,6 +311,7 @@
       return {
         bookings: isHk ? [] : stateCache.bookings,
         depositHolds: isHk ? [] : stateCache.depositHolds,
+        roomBlocks: isHk ? [] : stateCache.roomBlocks,
         auditLogs: isHk ? [] : stateCache.auditLogs,
         autoBackups: isHk ? [] : stateCache.autoBackups,
         hasRollbackBackup: isHk ? false : stateCache.hasRollbackBackup,
@@ -623,8 +627,14 @@
       stateCache.bookings = data.bookings;
       if (getCurrentRole() === "housekeeping") {
         stateCache.depositHolds = [];
-      } else if (Array.isArray(data.depositHolds)) {
-        stateCache.depositHolds = Core.sanitizeDepositHoldsList(data.depositHolds);
+        stateCache.roomBlocks = [];
+      } else {
+        if (Array.isArray(data.depositHolds)) {
+          stateCache.depositHolds = Core.sanitizeDepositHoldsList(data.depositHolds);
+        }
+        if (Array.isArray(data.roomBlocks)) {
+          stateCache.roomBlocks = Core.sanitizeRoomBlocksList(data.roomBlocks);
+        }
       }
       if (Array.isArray(data.auditLogs)) stateCache.auditLogs = data.auditLogs;
       if (Array.isArray(data.autoBackups)) stateCache.autoBackups = data.autoBackups;
@@ -773,8 +783,16 @@
 
     function applyIncomingPeerDelta(delta) {
       if (!delta || delta.senderId === clientId || !isSessionActive()) return;
+      // Sub-second (<300ms) instant OS notification & chime when a website guest submits a 15-min deposit hold!
+      if (delta.action === "WEBSITE_HOLD_NEW" && root.PMSNotifications && typeof root.PMSNotifications.notifyInstantWebsiteHold === "function") {
+        try { root.PMSNotifications.notifyInstantWebsiteHold(delta); } catch {}
+      }
       // The RPC applies the recipient's current role and returns its authoritative view.
-      pullLatestFromCloud({ type: "remote_change", remoteEvent: { action: "REMOTE_CHANGE" } });
+      pullLatestFromCloud({
+        type: "remote_change",
+        remoteEvent: { ...delta, action: delta.action || "REMOTE_CHANGE" },
+        force: true
+      });
     }
 
     async function pullLatestFromCloud(meta = {}) {
@@ -844,6 +862,7 @@
           const remoteIssTs = syncRes.issuesUpdatedAt || "";
           const remoteAccTs = syncRes.accountsUpdatedAt || "";
           const remoteHoldsTs = syncRes.depositHoldsUpdatedAt || "";
+          const remoteBlocksTs = syncRes.roomBlocksUpdatedAt || "";
           const financeChanged = getCurrentRole() !== "housekeeping" && (
             financeLoadState !== "loaded"
             || (remoteFinTs && remoteFinTs !== lastFinanceUpdatedAt)
@@ -855,6 +874,7 @@
             || (remoteHkTs && remoteHkTs !== lastHousekeepingUpdatedAt)
             || (remoteIssTs && remoteIssTs !== lastIssuesUpdatedAt)
             || (can("bookings:read") && remoteHoldsTs && remoteHoldsTs !== lastDepositHoldsUpdatedAt)
+            || (can("bookings:read") && remoteBlocksTs && remoteBlocksTs !== lastRoomBlocksUpdatedAt)
             || (can("accounts:manage") && remoteAccTs && remoteAccTs !== lastAccountsUpdatedAt);
 
           if (remoteCostsTs) lastOperatingCostsUpdatedAt = remoteCostsTs;
@@ -862,6 +882,7 @@
           if (remoteIssTs) lastIssuesUpdatedAt = remoteIssTs;
           if (remoteAccTs) lastAccountsUpdatedAt = remoteAccTs;
           if (remoteHoldsTs) lastDepositHoldsUpdatedAt = remoteHoldsTs;
+          if (remoteBlocksTs) lastRoomBlocksUpdatedAt = remoteBlocksTs;
 
           if (needsPull) {
             await pullLatestFromCloud({
@@ -1144,6 +1165,24 @@
               emit({ type: "remote_change", remoteEvent: { action: "ISSUE_UPDATE", ts: lastSyncedAt }, state: getSnapshot(), status: getStatus() });
               return;
             }
+            if (rec && rec.key === "deposit_holds_v1" && rec.value && Array.isArray(rec.value.holds)) {
+              if (getCurrentRole() !== "housekeeping") {
+                stateCache.depositHolds = Core.sanitizeDepositHoldsList(rec.value.holds);
+                lastDepositHoldsUpdatedAt = (rec.value && rec.value.updatedAt) || rec.updated_at || new Date().toISOString();
+                lastSyncedAt = new Date().toISOString();
+                emit({ type: "remote_change", remoteEvent: { action: "HOLD_UPDATE", ts: lastSyncedAt }, state: getSnapshot(), status: getStatus() });
+              }
+              return;
+            }
+            if (rec && rec.key === "room_blocks_v1" && rec.value && Array.isArray(rec.value.blocks)) {
+              if (getCurrentRole() !== "housekeeping") {
+                stateCache.roomBlocks = Core.sanitizeRoomBlocksList(rec.value.blocks);
+                lastRoomBlocksUpdatedAt = (rec.value && rec.value.updatedAt) || rec.updated_at || new Date().toISOString();
+                lastSyncedAt = new Date().toISOString();
+                emit({ type: "remote_change", remoteEvent: { action: "BLOCKS_UPDATE", ts: lastSyncedAt }, state: getSnapshot(), status: getStatus() });
+              }
+              return;
+            }
             const metaVal = rec && rec.key === "store_version" ? rec.value : null;
             const remoteVer = metaVal && typeof metaVal.version === "number" ? metaVal.version : null;
             if (remoteVer === null || remoteVer > storeVersion) {
@@ -1244,15 +1283,18 @@
         if (Date.now() - lastProbeAt > 2000) handleAppResume("FOCUS_SYNC");
       });
 
-      // Layer 3 adaptive lightweight probe: 3.5s when WS degraded, 12s safety check when WS healthy
+      // Layer 3 adaptive lightweight probe: 2.5s when WS degraded, 8s visible healthy, 15s gentle background catch-up
       if (!syncProbeTimer) {
         syncProbeTimer = setInterval(() => {
-          if (root.document.hidden || navigator.onLine === false || !isSessionActive()) return;
-          const intervalNeeded = wsJoined ? HEALTHY_PROBE_MS : DEGRADED_PROBE_MS;
+          if (navigator.onLine === false || !isSessionActive()) return;
+          const isHidden = Boolean(root.document && root.document.hidden);
+          const intervalNeeded = isHidden
+            ? BACKGROUND_PROBE_MS
+            : (wsJoined ? HEALTHY_PROBE_MS : DEGRADED_PROBE_MS);
           if (Date.now() - lastProbeAt >= intervalNeeded) {
-            checkRemoteVersionAndSync(wsJoined ? "SAFETY_PROBE" : "DEGRADED_PROBE");
+            checkRemoteVersionAndSync(isHidden ? "BG_SAFETY_PROBE" : (wsJoined ? "SAFETY_PROBE" : "DEGRADED_PROBE"));
           }
-          if (!wsJoined && !wsConnecting && !wsReconnectTimer) {
+          if (!isHidden && !wsJoined && !wsConnecting && !wsReconnectTimer) {
             connectRealtime();
           }
         }, 2000);
@@ -1825,6 +1867,7 @@
         if (key === "housekeeping_v1") lastHousekeepingUpdatedAt = updatedAt;
         if (key === "issues_v1") lastIssuesUpdatedAt = updatedAt;
         if (key === "deposit_holds_v1") lastDepositHoldsUpdatedAt = updatedAt;
+        if (key === "room_blocks_v1") lastRoomBlocksUpdatedAt = updatedAt;
         lastSyncedAt = updatedAt;
         connectionStatus = "connected";
         stateCache.roomStatuses = Core.computeAllRoomOperationalStatuses(stateCache.housekeepingTasks, stateCache.maintenanceIssues, Core.getTodayISO());
@@ -1861,6 +1904,7 @@
           return { ok: false, code: "SERVER_ERROR", error: "Không thể lưu dữ liệu lên Supabase." };
         }
         if (key === "deposit_holds_v1") lastDepositHoldsUpdatedAt = updatedAt;
+        if (key === "room_blocks_v1") lastRoomBlocksUpdatedAt = updatedAt;
         lastSyncedAt = updatedAt;
         connectionStatus = "connected";
         stateCache.roomStatuses = Core.computeAllRoomOperationalStatuses(stateCache.housekeepingTasks, stateCache.maintenanceIssues, Core.getTodayISO());
@@ -1936,6 +1980,82 @@
         return saveRes || { ok: false, code: "SERVER_ERROR", error: "Không thể xóa đoàn chờ cọc trên Supabase." };
       }
       return { ok: true, deletedId: holdId, depositHolds: stateCache.depositHolds };
+    }
+
+    async function saveRoomBlock(rawBlock) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền giữ / khóa phòng chưa bán." };
+      }
+      const actor = (session && session.staffName) || "";
+      const current = Array.isArray(stateCache.roomBlocks) ? stateCache.roomBlocks.slice() : [];
+      const existing = rawBlock && rawBlock.id ? current.find((b) => b.id === rawBlock.id) : null;
+      const nowIso = new Date().toISOString();
+      const merged = {
+        ...(existing || {}),
+        ...(rawBlock || {}),
+        createdAt: existing ? existing.createdAt : nowIso,
+        createdBy: existing ? existing.createdBy : (actor || Core.sanitizeText(rawBlock && rawBlock.createdBy, 60)),
+        updatedAt: nowIso
+      };
+      const sanitized = Core.sanitizeRoomBlock(merged);
+      if (!sanitized.ok) {
+        return { ok: false, status: 400, code: "VALIDATION_ERROR", error: sanitized.error };
+      }
+      const block = sanitized.block;
+      const nextList = Core.sanitizeRoomBlocksList(
+        existing ? current.map((b) => (b.id === block.id ? block : b)) : [block, ...current]
+      );
+      const prevList = stateCache.roomBlocks;
+      stateCache.roomBlocks = nextList;
+      const saveRes = await upsertPmsMetaKey("room_blocks_v1", { blocks: nextList, updatedAt: nowIso }, "BLOCKS_UPDATE");
+      if (!saveRes || !saveRes.ok) {
+        stateCache.roomBlocks = prevList;
+        if (saveRes && (saveRes.code === "FORBIDDEN" || saveRes.status === 403)) {
+          return {
+            ...saveRes,
+            error: "Cơ sở dữ liệu Supabase cần chạy tệp cập nhật supabase/migrations/v2.8.0-room-blocks-and-fast-sync.sql để bật khóa phòng chưa mở bán."
+          };
+        }
+        return saveRes || { ok: false, code: "SERVER_ERROR", error: "Không thể lưu danh sách khóa phòng lên Supabase." };
+      }
+      return { ok: true, isUpdate: Boolean(existing), block, roomBlocks: stateCache.roomBlocks };
+    }
+
+    async function deleteRoomBlock(blockId) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Tài khoản của bạn không có quyền mở bán lại phòng." };
+      }
+      const current = Array.isArray(stateCache.roomBlocks) ? stateCache.roomBlocks.slice() : [];
+      const target = current.find((b) => b.id === blockId);
+      if (!target) {
+        return { ok: false, status: 404, code: "NOT_FOUND", error: "Không tìm thấy mục khóa phòng." };
+      }
+      const nowIso = new Date().toISOString();
+      const nextList = current.filter((b) => b.id !== blockId);
+      const prevList = stateCache.roomBlocks;
+      stateCache.roomBlocks = nextList;
+      const saveRes = await upsertPmsMetaKey("room_blocks_v1", { blocks: nextList, updatedAt: nowIso }, "BLOCKS_UPDATE");
+      if (!saveRes || !saveRes.ok) {
+        stateCache.roomBlocks = prevList;
+        return saveRes || { ok: false, code: "SERVER_ERROR", error: "Không thể mở khóa phòng trên Supabase." };
+      }
+      return { ok: true, deletedId: blockId, roomBlocks: stateCache.roomBlocks };
+    }
+
+    async function saveRoomBlocksList(blocks) {
+      if (!can("bookings:write")) {
+        return { ok: false, status: 403, code: "FORBIDDEN", error: "Không có quyền cập nhật khóa phòng." };
+      }
+      const nowIso = new Date().toISOString();
+      const nextList = Core.sanitizeRoomBlocksList(blocks);
+      const prevList = stateCache.roomBlocks;
+      stateCache.roomBlocks = nextList;
+      const saveRes = await upsertPmsMetaKey("room_blocks_v1", { blocks: nextList, updatedAt: nowIso }, "BLOCKS_UPDATE");
+      if (!saveRes || !saveRes.ok) {
+        stateCache.roomBlocks = prevList;
+        return saveRes || { ok: false, code: "SERVER_ERROR", error: "Không thể lưu danh sách khóa phòng." };
+      }
+      return { ok: true, roomBlocks: stateCache.roomBlocks };
     }
 
     async function promoteDepositHold(holdId) {
@@ -2797,6 +2917,7 @@
       getSnapshot,
       getBookings: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.bookings),
       getDepositHolds: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.depositHolds),
+      getRoomBlocks: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.roomBlocks),
       getAuditLogs: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.auditLogs),
       getAutoBackups: () => (getCurrentRole() === "housekeeping" ? [] : stateCache.autoBackups),
       hasRollbackBackup: () => (getCurrentRole() === "housekeeping" ? false : stateCache.hasRollbackBackup),
@@ -2977,6 +3098,9 @@
       saveDepositHold,
       deleteDepositHold,
       promoteDepositHold,
+      saveRoomBlock,
+      deleteRoomBlock,
+      saveRoomBlocksList,
       inspectImportPreview,
       exportUnifiedBackup,
       restoreFromImport,

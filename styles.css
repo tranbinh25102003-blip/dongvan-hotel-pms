@@ -6365,3 +6365,345 @@ td.grid-cell.is-vacant.has-deposit-holds {
   font-size: 13px;
   color: var(--text-muted);
 }
+
+/* ==========================================================================
+   v2.8.0 — Room Blocks / Stop-Sell Locks & Current App Version Corner Pill
+   ========================================================================== */
+.btn-blocks-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(180, 83, 9, 0.08);
+  border-color: rgba(180, 83, 9, 0.35);
+  color: #92400e;
+  font-weight: 600;
+}
+.btn-blocks-trigger:hover {
+  background: rgba(180, 83, 9, 0.16);
+}
+[data-theme="dark"] .btn-blocks-trigger {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+
+td.grid-cell.is-blocked-room {
+  cursor: pointer;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(180, 83, 9, 0.08),
+    rgba(180, 83, 9, 0.08) 6px,
+    rgba(254, 243, 199, 0.55) 6px,
+    rgba(254, 243, 199, 0.55) 12px
+  );
+  padding: 3px;
+}
+td.grid-cell.is-blocked-room:hover {
+  background: rgba(254, 243, 199, 0.9);
+}
+[data-theme="dark"] td.grid-cell.is-blocked-room {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(245, 158, 11, 0.12),
+    rgba(245, 158, 11, 0.12) 6px,
+    rgba(120, 53, 15, 0.22) 6px,
+    rgba(120, 53, 15, 0.22) 12px
+  );
+}
+
+.cal-blocked-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 44px;
+  border-radius: 6px;
+  border: 1px dashed rgba(180, 83, 9, 0.55);
+  padding: 2px 3px;
+  text-align: center;
+}
+.cal-blocked-icon {
+  font-size: 10px;
+  font-weight: 800;
+  color: #92400e;
+  line-height: 1.15;
+}
+.cal-blocked-reason {
+  font-size: 9.5px;
+  color: #78350f;
+  opacity: 0.9;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-theme="dark"] .cal-blocked-icon { color: #fbbf24; }
+[data-theme="dark"] .cal-blocked-reason { color: #fde68a; }
+
+.rb-modal-box {
+  max-width: 760px;
+  width: 95vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-strong, #cbd5e1);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+.rb-modal-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 20px;
+}
+.rb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 14px;
+}
+.rb-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rb-form-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.rb-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.rb-room-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rb-floor-row {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.rb-floor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.rb-room-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rb-room-chip {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.14s ease;
+}
+.rb-room-chip small {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.72;
+}
+.rb-room-chip.is-selected {
+  background: #b45309;
+  border-color: #92400e;
+  color: #ffffff;
+}
+.rb-room-chip.is-selected small {
+  opacity: 0.9;
+}
+.rb-reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.rb-mini-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rb-mini-btn:hover {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+.rb-list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rb-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rb-blocks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rb-card {
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rb-card.is-active {
+  border-left: 4px solid #d97706;
+  background: rgba(254, 243, 199, 0.22);
+}
+.rb-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rb-status-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.rb-status-pill.active {
+  background: #fef3c7;
+  color: #92400e;
+}
+.rb-status-pill.ended {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+.rb-dates {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.rb-card-rooms {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.rb-room-cnt {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.rb-card-reason {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.rb-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.rb-empty {
+  text-align: center;
+  padding: 20px 12px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border-radius: 9px;
+}
+
+/* Corner Current App Version Pill (Always visible in bottom-right corner on PC, top-right subtle on Mobile) */
+.pms-version-corner {
+  position: fixed;
+  right: 12px;
+  bottom: 10px;
+  z-index: 820;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  opacity: 0.88;
+}
+.pms-version-corner:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+}
+.pms-ver-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+[data-theme="dark"] .pms-version-corner {
+  background: rgba(15, 23, 42, 0.86);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+}
+@media (max-width: 768px) {
+  .pms-version-corner {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    right: 8px;
+    padding: 3px 8px;
+    font-size: 10px;
+    opacity: 0.78;
+  }
+  .rb-form-row {
+    grid-template-columns: 1fr;
+  }
+}
+@media print {
+  .pms-version-corner {
+    display: none !important;
+  }
+}
+

@@ -1,0 +1,8 @@
+# Đổi domain bên dưới thành tên miền thật của khách sạn (VD: pms.dongvanhotel.vn)
+pms.dongvanhotel.vn {
+  encode zstd gzip
+  reverse_proxy pms:3000 {
+    # Giữ nguyên luồng SSE (/api/events) không bị đệm (buffering)
+    flush_interval -1
+  }
+}

@@ -94,28 +94,46 @@
     } catch { /* quota ignored */ }
   }
 
-  function playChime() {
+  let sharedAudioCtx = null;
+
+  function unlockAudioContext() {
+    try {
+      const AudioCtx = root.AudioContext || root.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+    } catch { /* ignore */ }
+  }
+
+  function playChime(urgent = false) {
     if (!state.soundEnabled) return;
     try {
       const AudioCtx = root.AudioContext || root.webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+        sharedAudioCtx = new AudioCtx();
+      }
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      const ctx = sharedAudioCtx;
       const now = ctx.currentTime;
-      const notes = [880, 1174.66];
+      const notes = urgent ? [880, 1174.66, 1318.51] : [880, 1174.66];
       notes.forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.12);
-        gain.gain.setValueAtTime(0.001, now + idx * 0.12);
-        gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.12 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 0.28);
+        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.11 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.28);
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now + idx * 0.12);
-        osc.stop(now + idx * 0.12 + 0.3);
+        osc.start(now + idx * 0.11);
+        osc.stop(now + idx * 0.11 + 0.3);
       });
-      setTimeout(() => { try { ctx.close(); } catch {} }, 800);
     } catch { /* autoplay policy */ }
   }
 
@@ -125,6 +143,7 @@
   }
 
   async function requestDevicePermission() {
+    unlockAudioContext();
     if (typeof Notification === "undefined") {
       showToast("Trình duyệt này chưa hỗ trợ thông báo đẩy hệ thống.", "error");
       return "unsupported";
@@ -134,11 +153,12 @@
       renderDrawer();
       updatePermissionLabels();
       if (perm === "granted") {
-        showToast("✓ Đã bật thông báo về điện thoại / máy tính!", "success");
+        showToast("✓ Đã bật thông báo tức thì về điện thoại / máy tính!", "success");
         dispatchDeviceNotification({
-          title: "Dongvan Hotel PMS — Đã bật thông báo!",
-          body: "Bạn sẽ nhận thông báo ngay khi có khách chờ đặt cọc 15p từ Website hoặc booking mới từ các nền tảng liên kết.",
-          tag: "dvh-notif-enabled"
+          title: "Dongvan Hotel PMS — Đã bật thông báo tức thì!",
+          body: "Mọi đơn đặt phòng & khách chờ cọc 15p từ Website sẽ báo ngay về máy trong vòng < 1 giây.",
+          tag: "dvh-notif-enabled",
+          urgent: false
         });
       } else if (perm === "denied") {
         showToast("Thông báo đang bị chặn — hãy mở Cài đặt trình duyệt/điện thoại để cho phép Dongvan Hotel gửi thông báo.", "error");
@@ -149,7 +169,7 @@
     }
   }
 
-  async function dispatchDeviceNotification({ title, body, tag, refType, refId }) {
+  async function dispatchDeviceNotification({ title, body, tag, refType, refId, urgent = true }) {
     if (getNotificationPermission() !== "granted") return false;
     const opts = {
       body: String(body || ""),
@@ -157,7 +177,10 @@
       badge: "./icon-192.png",
       tag: tag || `dvh-${Date.now()}`,
       renotify: true,
-      vibrate: [180, 90, 180],
+      requireInteraction: Boolean(urgent),
+      silent: false,
+      vibrate: urgent ? [240, 100, 240, 100, 360] : [180, 90, 180],
+      timestamp: Date.now(),
       data: { url: "./", refType: refType || "notif", refId: refId || "" }
     };
     try {
@@ -196,7 +219,7 @@
     } catch { /* ignore */ }
   }
 
-  function pushNotification(item, { notifyOS = true, chime = true } = {}) {
+  function pushNotification(item, { notifyOS = true, chime = true, urgent = true } = {}) {
     if (!item || !item.id) return;
     if (state.feed.some((x) => x.id === item.id)) return;
     const entry = {
@@ -217,16 +240,41 @@
     updateBadges();
     if (state.drawerOpen) renderDrawer();
 
-    if (chime) playChime();
+    if (chime) playChime(urgent);
     if (notifyOS) {
       dispatchDeviceNotification({
         title: entry.title,
         body: entry.body,
         tag: entry.id,
         refType: entry.refType,
-        refId: entry.refId
+        refId: entry.refId,
+        urgent
       });
     }
+  }
+
+  // Instant <300ms handler called directly when Website Realtime Broadcast lands on WebSocket
+  function notifyInstantWebsiteHold(delta) {
+    if (!delta) return;
+    const holdId = String(delta.holdId || delta.requestCode || `web_${Date.now()}`).trim();
+    state.knownHoldIds.add(holdId);
+    const roomsStr = Array.isArray(delta.roomIds) && delta.roomIds.length
+      ? delta.roomIds.map((r) => `P.${r}`).join(", ")
+      : (delta.roomsSummary || "Website");
+    const payNote = delta.paymentChoice === "staff_contact" ? " • CẦN LỄ TÂN LIÊN HỆ NGAY" : "";
+    const guest = String(delta.guestName || "Khách Website").replace(/^\[Web\]\s*/i, "");
+    pushNotification({
+      id: `hold_${holdId}`,
+      kind: "website_hold",
+      channelKey: "website",
+      channelLabel: "Website • Tức thì",
+      title: `⏳ Khách Website chờ đặt cọc 15p: ${guest}`,
+      body: `${roomsStr} • ${formatDateVN(delta.checkin)} → ${formatDateVN(delta.checkout)} • ${formatVND(delta.totalAmount)}${delta.phone ? ` • SĐT ${delta.phone}` : ""}${payNote}`,
+      refType: "hold",
+      refId: holdId,
+      createdAt: delta.ts || new Date().toISOString()
+    }, { notifyOS: true, chime: true, urgent: true });
+    showToast(`🔔 Khách Website vừa giữ phòng 15p: ${guest} (${roomsStr})!`, "success");
   }
 
   function getActiveWebsite15mHolds() {
@@ -485,8 +533,9 @@
       if (perm === "granted") {
         permBar.innerHTML = `
           <div class="notif-perm-row is-granted">
-            <span>🔔 <strong>Thông báo điện thoại &amp; máy tính đang BẬT</strong> (nhận báo ngay khi có khách Website chờ cọc hoặc booking mới)</span>
+            <span>⚡ <strong>Thông báo tức thì (&lt;1 giây) đang BẬT</strong> — báo ngay về Điện thoại &amp; PC khi khách Website chờ cọc hoặc có booking mới</span>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btn-notif-sync-now">🔄 Quét ngay</button>
               <button type="button" class="btn btn-sm" id="btn-notif-toggle-sound">${state.soundEnabled ? "🔊 Chuông: Bật" : "🔇 Chuông: Tắt"}</button>
               <button type="button" class="btn btn-sm" id="btn-notif-test-push">Thử báo về máy</button>
             </div>
@@ -642,6 +691,18 @@
         handleJump("hold", openHoldBtn.getAttribute("data-notif-open-hold"));
         return;
       }
+      if (e.target.closest("#btn-notif-sync-now")) {
+        const store = root.pmsClient;
+        if (store && typeof store.pullLatest === "function") {
+          showToast("⚡ Đang quét đơn mới từ Website & PMS...", "info");
+          store.pullLatest().then(() => {
+            syncFromStore(store);
+            renderDrawer();
+            showToast("✓ Đã đồng bộ mới nhất!", "success");
+          }).catch(() => {});
+        }
+        return;
+      }
       const card = e.target.closest("[data-notif-jump-type]");
       if (card) {
         const nid = card.getAttribute("data-notif-id");
@@ -656,6 +717,15 @@
         handleJump(card.getAttribute("data-notif-jump-type"), card.getAttribute("data-notif-jump-id"));
       }
     });
+
+    // Unlock Web Audio API on first gesture so background notifications play chime immediately!
+    const onGesture = () => {
+      unlockAudioContext();
+      document.removeEventListener("pointerdown", onGesture);
+      document.removeEventListener("keydown", onGesture);
+    };
+    document.addEventListener("pointerdown", onGesture, { passive: true });
+    document.addEventListener("keydown", onGesture, { passive: true });
 
     if (navigator.serviceWorker && typeof navigator.serviceWorker.addEventListener === "function") {
       navigator.serviceWorker.addEventListener("message", (ev) => {
@@ -700,6 +770,7 @@
     requestDevicePermission,
     syncFromStore,
     pushNotification,
+    notifyInstantWebsiteHold,
     sweepExpired15mHolds,
     renderLiveHoldBanners,
     getActiveWebsite15mHolds

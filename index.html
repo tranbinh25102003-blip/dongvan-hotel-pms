@@ -161,7 +161,7 @@
 
       <div class="sidebar-foot">
         <button type="button" data-install-pms>Cài ứng dụng</button>
-        <span id="sidebar-version-label" class="sidebar-version">Dongvan PMS</span>
+        <span id="sidebar-version-label" class="sidebar-version">Dongvan PMS v2.8.0</span>
       </div>
     </aside>
 
@@ -209,6 +209,11 @@
               </button>
             </div>
           </div>
+
+          <button id="btn-open-room-blocks" class="btn btn-sm btn-blocks-trigger" type="button" title="Giữ / khóa phòng chưa muốn mở bán (tự động ẩn khỏi Website)">
+            <span>🔒 Khóa phòng</span>
+            <span id="blocks-count-pill" class="holds-count-pill" style="display:none;">0</span>
+          </button>
 
           <button id="btn-open-holds" class="btn btn-sm btn-holds-trigger" type="button" title="Quản lý danh sách đoàn chờ cọc trên các phòng trống">
             <span>⏳ Chờ cọc</span>
@@ -1208,7 +1213,10 @@
       </div>
 
       <div class="modal-footer">
-        <button id="btn-download-confirm-html" class="btn btn-sm" type="button" title="Tải bản phiếu xác nhận dạng file HTML độc lập để mở/in lại sau">⬇ Tải file phiếu (.html)</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btn-download-confirm-excel" class="btn btn-sm btn-success" type="button" title="Xuất Phiếu Xác Nhận Đặt Phòng ra file Excel (đầy đủ SĐT khách, bảng giá & BIDV)">📊 Xuất Excel xác nhận (.xls)</button>
+          <button id="btn-download-confirm-html" class="btn btn-sm" type="button" title="Tải bản phiếu xác nhận dạng file HTML độc lập để mở/in lại sau">⬇ Tải file phiếu (.html)</button>
+        </div>
         <div class="modal-footer-right">
           <button id="btn-close-confirm-pdf-2" class="btn" type="button">Đóng</button>
           <button id="btn-print-confirm-pdf" class="btn btn-primary" type="button">🖨️ In / Lưu file PDF</button>
@@ -2075,6 +2083,75 @@
     </div>
   </div>
 
+  <!-- Room Blocks / Stop-Sell Lock Modal (Giữ / Khóa phòng chưa muốn mở bán) -->
+  <div id="room-blocks-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="room-blocks-title">
+    <div class="modal-box rb-modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="room-blocks-title">🔒 Giữ / Khóa phòng chưa muốn mở bán</h3>
+          <p class="modal-subtitle">Các phòng đang khóa sẽ hiện trên Lịch phòng và tự động bị loại khỏi danh sách phòng trống trên Website.</p>
+        </div>
+        <button type="button" id="btn-close-room-blocks" class="btn btn-icon" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body rb-modal-body">
+        <form id="rb-form" class="rb-form">
+          <div class="rb-form-row">
+            <label>
+              <span>Từ ngày (bắt đầu khóa)</span>
+              <input type="date" id="rb-start-date" class="input" required />
+            </label>
+            <label>
+              <span>Đến ngày (mở bán lại từ ngày này)</span>
+              <input type="date" id="rb-end-date" class="input" required />
+            </label>
+          </div>
+          <div class="rb-form-block">
+            <div class="rb-picker-header">
+              <strong id="rb-selected-count">Đã chọn 0 / 26 phòng</strong>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" id="btn-rb-select-all" class="btn btn-sm">Chọn cả 26 phòng</button>
+                <button type="button" id="btn-rb-clear-all" class="btn btn-sm">Bỏ chọn</button>
+              </div>
+            </div>
+            <div id="rb-room-picker" class="rb-room-picker"></div>
+          </div>
+          <div class="rb-form-block">
+            <label style="display:block;">
+              <span style="display:block; font-size:12px; font-weight:600; margin-bottom:5px;">Lý do giữ / khóa phòng</span>
+              <input type="text" id="rb-reason" class="input" value="Chưa mở bán" placeholder="VD: Giữ cho đoàn riêng, Chưa mở bán, Bảo trì..." />
+            </label>
+            <div class="rb-reason-chips">
+              <button type="button" class="rb-mini-btn" data-rb-reason-preset="Chưa mở bán">Chưa mở bán</button>
+              <button type="button" class="rb-mini-btn" data-rb-reason-preset="Giữ cho khách quen / VIP">Giữ cho khách quen / VIP</button>
+              <button type="button" class="rb-mini-btn" data-rb-reason-preset="Khóa bán trên Website">Khóa bán trên Website</button>
+              <button type="button" class="rb-mini-btn" data-rb-reason-preset="Bảo trì / Sửa chữa">Bảo trì / Sửa chữa</button>
+            </div>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="submit" id="btn-rb-save" class="btn btn-primary">🔒 Khóa phòng (Ẩn khỏi Website)</button>
+          </div>
+        </form>
+
+        <div class="rb-list-section">
+          <div class="rb-list-head">
+            <strong>Danh sách phòng đang giữ / khóa</strong>
+            <div class="notif-filter-tabs" style="padding:0; border:none;">
+              <button type="button" class="notif-filter-tab active" data-rb-filter="active">Đang khóa</button>
+              <button type="button" class="notif-filter-tab" data-rb-filter="all">Tất cả</button>
+            </div>
+          </div>
+          <div id="rb-blocks-list" class="rb-blocks-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Current App Version Badge in Corner (PC & Mobile) -->
+  <button type="button" id="pms-app-version-corner" class="pms-version-corner" title="Phiên bản hiện tại Dongvan Hotel PMS — bấm để kiểm tra cập nhật mới nhất">
+    <span class="pms-ver-dot"></span>
+    <span id="pms-app-version-text">v2.8.0</span>
+  </button>
+
   <script src="install-app.js"></script>
   <script src="ops24.js"></script>
   <script src="ta-contracts.js"></script>
@@ -2084,6 +2161,7 @@
   <script src="supabase-config.js"></script>
   <script src="pms-email-notify.js"></script>
   <script src="pms-notifications.js"></script>
+  <script src="room-blocks-ui.js"></script>
   <script src="pms-supabase.js"></script>
   <script src="pms-client.js"></script>
   <script src="app.js"></script>
