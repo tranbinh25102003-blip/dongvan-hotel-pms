@@ -657,6 +657,22 @@
       if (ui.cellContext && (!roomIds.includes(ui.cellContext.roomId) || !(checkin <= ui.cellContext.dateISO && ui.cellContext.dateISO < checkout))) {
         ui.tab = "waiting";
       }
+      if (!wasEdit && root.PMSNotifications && typeof root.PMSNotifications.notifyManagersNewBooking === "function") {
+        root.PMSNotifications.notifyManagersNewBooking({
+          eventType: "deposit_hold_created",
+          refType: "hold",
+          refId: (res.hold && res.hold.id) || "",
+          customTitle: `⏳ Chờ đặt cọc mới: ${groupName}`,
+          guestName: groupName,
+          roomSummary: `${roomIds.map((r) => `P.${r}`).join(", ")} (${roomIds.length} phòng)`,
+          channelKey: payload.channelKey || "zalo",
+          channelLabel: payload.sourceName || "Chờ cọc",
+          sourceName: payload.sourceName || "Chờ cọc",
+          checkin,
+          checkout,
+          totalAmount: payload.totalAmount
+        });
+      }
       notifyToast(
         wasEdit
           ? `Đã cập nhật đoàn chờ cọc "${groupName}" (${roomIds.length} phòng).`

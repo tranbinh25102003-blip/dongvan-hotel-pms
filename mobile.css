@@ -1963,3 +1963,222 @@ body[data-view-mode="mobile"] #mobile-shell {
 .m-cal-status-tag.st-paid-full { background: #bbf7d0; color: #166534; border-color: #16a34a; }
 .m-cal-status-tag.st-overdue-deposit { background: #fecaca; color: #991b1b; border-color: #dc2626; }
 .m-cal-status-tag.st-cancel-dispute { background: #e9d5ff; color: #6b21a8; border-color: #9333ea; }
+
+/* ==========================================================================
+   v2.9.2 — Native Mobile App Experience Polish (iOS & Android PWA)
+   ========================================================================== */
+
+/* Compact Topbar with Sticky Bell + Quick Book CTA */
+.m-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.m-sync-inline {
+  padding: 1px 0 !important;
+  background: transparent !important;
+  border: none !important;
+  font-size: 11px !important;
+  color: var(--text-muted) !important;
+}
+.m-topbar-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 17px;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.m-topbar-icon-btn:active {
+  transform: scale(0.94);
+}
+.m-topbar-icon-btn.has-unread {
+  border-color: rgba(220, 38, 38, 0.35);
+  background: rgba(254, 226, 226, 0.55);
+}
+.m-topbar-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.35);
+}
+.m-topbar-cta {
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: none;
+  background: var(--accent-primary, #1f5c4d);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(31, 92, 77, 0.22);
+  transition: transform 0.12s ease;
+}
+.m-topbar-cta:active {
+  transform: scale(0.95);
+}
+
+/* Single-Row Horizontally Scrollable Quick Action Strip */
+.m-quick-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 0 4px;
+  margin: 0 -2px;
+}
+.m-quick-strip::-webkit-scrollbar {
+  display: none;
+}
+.m-qchip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+.m-qchip:active {
+  transform: scale(0.96);
+}
+.m-qchip.is-primary {
+  background: rgba(29, 78, 216, 0.1);
+  border-color: rgba(29, 78, 216, 0.35);
+  color: #1d4ed8;
+}
+
+/* 5-Tab Native Bottom Navigation Bar */
+.m-bottom-nav {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+.m-nav-item {
+  font-size: 10.5px;
+  gap: 2px;
+}
+#m-nav-confirm-hub {
+  color: #1d4ed8;
+  font-weight: 800;
+}
+
+/* Mobile Room Card Quick PDF & Code Pill */
+.m-turn-foot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(15, 23, 42, 0.1);
+}
+.m-mini-pdf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(29, 78, 216, 0.35);
+  background: rgba(255, 255, 255, 0.9);
+  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.m-mini-pdf-btn:active {
+  transform: scale(0.95);
+}
+.m-dvm-code-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.07);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* Drawer Version Pill */
+.m-drawer-ver-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+/* Hide floating corner version pill on Mobile so it NEVER covers room cards or bottom nav */
+@media (max-width: 768px) {
+  body:not([data-view-mode="pc"]) #pms-app-version-corner {
+    display: none !important;
+  }
+  /* Prevent iOS Safari/PWA auto-zoom on form inputs (font-size >= 16px) */
+  #mobile-shell input.m-input,
+  #mobile-shell select.m-select,
+  #mobile-shell textarea.m-input,
+  #booking-confirm-hub-modal input.input,
+  #booking-confirm-hub-modal select.select,
+  #room-blocks-modal input.input,
+  #room-blocks-modal select.select {
+    font-size: 16px !important;
+  }
+  /* Full-height native mobile sheets for shared modals */
+  #booking-confirm-hub-modal,
+  #pdf-approval-modal,
+  #pms-notifications-modal,
+  #room-blocks-modal {
+    padding: 0 !important;
+    align-items: flex-end !important;
+  }
+  #booking-confirm-hub-modal .bch-modal-card,
+  #pdf-approval-modal .pdf-approval-card,
+  #pms-notifications-modal .modal-card,
+  #room-blocks-modal .modal-card {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    max-height: 95dvh !important;
+    border-radius: 18px 18px 0 0 !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+

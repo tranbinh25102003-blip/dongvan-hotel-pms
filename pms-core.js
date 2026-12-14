@@ -29,7 +29,7 @@
   const DEPOSIT_HOLDS_KEY = "ks_pms_deposit_holds_v1";
   const ROOM_BLOCKS_KEY = "ks_pms_room_blocks_v1";
   const BOOKING_CODE_COUNTERS_KEY = "ks_pms_booking_code_counters_v1";
-  const APP_VERSION = "2.9.1";
+  const APP_VERSION = "2.9.2";
   const MAX_AUDIT_ENTRIES = 300;
   const MAX_AUTOBACKUPS = 30;
   const MAX_AMOUNT_VND = 10000000000; // 10 billion VND safety cap

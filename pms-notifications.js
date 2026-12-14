@@ -145,8 +145,51 @@
   const pushState = {
     subscribed: false,
     endpoint: "",
-    lastError: ""
+    lastError: "",
+    serverHealth: null // { ok, activeManagerDevices, error, checkedAt }
   };
+
+  async function checkPushServerHealth(silent = false) {
+    const cfg = root.PMS_SUPABASE_CONFIG;
+    if (!cfg || !cfg.pushFunctionUrl || !cfg.anonKey) {
+      pushState.serverHealth = { ok: false, error: "Chế độ cục bộ (chưa kết nối Supabase)." };
+      if (state.drawerOpen) renderDrawer();
+      return pushState.serverHealth;
+    }
+    try {
+      const res = await fetch(cfg.pushFunctionUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`
+        },
+        body: JSON.stringify({ action: "health" })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j && j.ok) {
+        pushState.serverHealth = {
+          ok: true,
+          activeManagerDevices: Number(j.activeManagerDevices) || 0,
+          devices: Array.isArray(j.devices) ? j.devices : [],
+          error: "",
+          checkedAt: Date.now()
+        };
+        if (!silent) {
+          showToast(`✅ Máy chủ Push nền đang hoạt động! Đã kết nối ${pushState.serverHealth.activeManagerDevices} thiết bị Quản lý.`, "success");
+        }
+      } else {
+        const errMsg = (j && j.error) || (res.status === 404 ? "Chưa deploy Edge Function send-pms-push trên Supabase." : `Lỗi máy chủ Push (HTTP ${res.status})`);
+        pushState.serverHealth = { ok: false, error: errMsg, checkedAt: Date.now() };
+        if (!silent) showToast(`⚠️ ${errMsg}`, "error");
+      }
+    } catch {
+      pushState.serverHealth = { ok: false, error: "Chưa deploy hoặc không kết nối được Edge Function send-pms-push trên Supabase.", checkedAt: Date.now() };
+      if (!silent) showToast(`⚠️ ${pushState.serverHealth.error}`, "error");
+    }
+    if (state.drawerOpen) renderDrawer();
+    return pushState.serverHealth;
+  }
 
   function urlBase64ToUint8Array(base64String) {
     const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -241,6 +284,7 @@
         if (res && res.ok) {
           pushState.subscribed = true;
           pushState.lastError = "";
+          checkPushServerHealth(true).catch(() => {});
           if (state.drawerOpen) renderDrawer();
           return { ok: true, endpoint: sub.endpoint };
         }
@@ -302,7 +346,7 @@
     }
   }
 
-  // Called whenever ANY staff saves a new booking (PC Calendar, Mobile Schedule, Confirmation Hub)
+  // Called whenever ANY staff saves a new booking or deposit hold (PC, Mobile, Confirmation Hub)
   // Fires BOTH instant Realtime Broadcast (<300ms foreground) AND real Web Push to Manager/Super Admin lock screens!
   async function notifyManagersNewBooking(info = {}) {
     const store = root.pmsClient;
@@ -318,7 +362,7 @@
       : "";
     const amountTxt = info.totalAmount ? ` • ${formatVND(info.totalAmount)}` : "";
 
-    const title = `🔔 ${actorName} vừa đặt phòng mới (${chLabel})`;
+    const title = info.customTitle || `🔔 ${actorName} vừa đặt phòng mới (${chLabel})`;
     const body = `${guestName} • ${roomSummary}${dateRange ? ` • ${dateRange}` : ""}${amountTxt}${codePart}`;
 
     // 1. Instant foreground Realtime Broadcast for open Manager phones
@@ -338,30 +382,41 @@
     // 2. Real Lock-Screen Web Push (Apple APNs / Google FCM) via Supabase Edge Function
     if (cfg && cfg.pushFunctionUrl && cfg.anonKey) {
       try {
-        await fetch(cfg.pushFunctionUrl, {
+        const res = await fetch(cfg.pushFunctionUrl, {
           method: "POST",
+          keepalive: true,
           headers: {
             "Content-Type": "application/json",
             apikey: cfg.anonKey,
             Authorization: `Bearer ${cfg.anonKey}`
           },
           body: JSON.stringify({
-            eventType: "staff_booking_created",
+            eventType: info.eventType || "staff_booking_created",
             title,
             body,
             tag: `dvh-bk-${info.bookingCode || info.refId || Date.now()}`,
-            refType: "booking",
+            refType: info.refType || "booking",
             refId: info.refId || "",
             bookingCode: info.bookingCode || "",
             targetRoles: ["super_admin", "manager"],
             excludeEndpoint: pushState.endpoint || ""
           })
         });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || (j && j.ok === false)) {
+          pushState.serverHealth = {
+            ok: false,
+            error: (j && j.error) || `HTTP ${res.status}`,
+            checkedAt: Date.now()
+          };
+        }
       } catch { /* non-blocking background push */ }
     }
   }
 
-  async function sendLockScreenTestPush(delayMs = 4000) {
+  // IMPORTANT: Delay happens SERVER-SIDE inside send-pms-push so iPhone can lock screen IMMEDIATELY
+  // (iOS freezes client-side setTimeout the instant the screen locks!)
+  async function sendLockScreenTestPush(delayMs = 5000) {
     const cfg = root.PMS_SUPABASE_CONFIG;
     if (!pushState.subscribed || !pushState.endpoint) {
       const subRes = await subscribeDeviceToWebPush(false);
@@ -371,33 +426,44 @@
       showToast("Chưa có cấu hình Push Server (chế độ cục bộ).", "error");
       return { ok: false };
     }
-    showToast(`🔒 Hãy TẮT MÀN HÌNH điện thoại ngay! Thông báo thật sẽ nổ sau ${Math.round(delayMs / 1000)} giây...`, "success");
-    setTimeout(async () => {
-      try {
-        const res = await fetch(cfg.pushFunctionUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: cfg.anonKey,
-            Authorization: `Bearer ${cfg.anonKey}`
-          },
-          body: JSON.stringify({
-            eventType: "test_push",
-            title: "🔔 Dongvan Hotel PMS — Thông báo màn hình khóa OK!",
-            body: "Điện thoại quản lý đã kết nối Web Push thành công. Khi nhân viên đặt phòng, máy tắt màn hình vẫn báo ngay!",
-            tag: `dvh-test-${Date.now()}`,
-            onlyEndpoint: pushState.endpoint
-          })
-        });
-        const j = await res.json().catch(() => ({}));
-        if (!res.ok || !j.ok || j.sent === 0) {
-          showToast(j.error || "Chưa gửi được Push nền — kiểm tra đã deploy Edge Function send-pms-push & VAPID Secrets trên Supabase.", "error");
-        }
-      } catch {
-        showToast("Không kết nối được tới hàm send-pms-push trên Supabase.", "error");
+    const sec = Math.max(1, Math.round(delayMs / 1000));
+    showToast(`🔒 Hãy TẮT MÀN HÌNH ngay! Máy chủ sẽ đẩy thông báo thật sau ${sec} giây...`, "success");
+    try {
+      const res = await fetch(cfg.pushFunctionUrl, {
+        method: "POST",
+        keepalive: true,
+        headers: {
+          "Content-Type": "application/json",
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`
+        },
+        body: JSON.stringify({
+          eventType: "test_push",
+          delayMs,
+          title: "🔔 Dongvan Hotel PMS — Thông báo màn hình khóa OK!",
+          body: "Điện thoại quản lý đã nhận Push nền khi tắt màn hình thành công!",
+          tag: `dvh-test-${Date.now()}`,
+          onlyEndpoint: pushState.endpoint
+        })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.ok || j.sent === 0) {
+        const errTxt = (j && (j.error || j.message)) || `Lỗi gửi Push (HTTP ${res.status}) — kiểm tra Edge Function send-pms-push & VAPID Secrets trên Supabase.`;
+        pushState.serverHealth = { ok: false, error: errTxt, checkedAt: Date.now() };
+        if (state.drawerOpen) renderDrawer();
+        showToast(`⚠️ ${errTxt}`, "error");
+        return { ok: false, error: errTxt };
       }
-    }, delayMs);
-    return { ok: true };
+      pushState.serverHealth = { ok: true, activeManagerDevices: Math.max(1, Number(j.totalTargets) || 1), error: "", checkedAt: Date.now() };
+      if (state.drawerOpen) renderDrawer();
+      return { ok: true, sent: j.sent };
+    } catch {
+      const errTxt = "Không kết nối được Edge Function send-pms-push trên Supabase (hãy deploy hàm này trước).";
+      pushState.serverHealth = { ok: false, error: errTxt, checkedAt: Date.now() };
+      if (state.drawerOpen) renderDrawer();
+      showToast(`⚠️ ${errTxt}`, "error");
+      return { ok: false, error: errTxt };
+    }
   }
 
   function notifyInstantStaffBooking(delta) {
@@ -548,11 +614,16 @@
     const store = storeInstance || root.pmsClient;
     const Core = root.PMSCore;
     if (!store) return;
+    const status = typeof store.getStatus === "function" ? (store.getStatus() || {}) : {};
     const bookings = typeof store.getBookings === "function" ? (store.getBookings() || []) : [];
     const holds = typeof store.getDepositHolds === "function" ? (store.getDepositHolds() || []) : [];
 
-    // First snapshot on load: seed known IDs + seed recent active website holds so user never misses them
+    // Wait until initial cloud sync completes before arming live diff (prevents 60-badge flood on open!)
     if (!state.initialized) {
+      if (status.mode === "server" && !status.lastSyncedAt && bookings.length === 0 && holds.length === 0) {
+        updateBadges();
+        return;
+      }
       bookings.forEach((b) => { if (b && b.id) state.knownBookingIds.add(b.id); });
       holds.forEach((h) => { if (h && h.id) state.knownHoldIds.add(h.id); });
       state.initialized = true;
@@ -584,25 +655,36 @@
     }
 
     // Subsequent live syncs: detect brand-new bookings & brand-new website holds!
-    const channels = (Core && Core.CHANNELS) || [];
+    const unseenBookings = [];
     for (let i = 0; i < bookings.length; i++) {
       const b = bookings[i];
       if (!b || !b.id || state.knownBookingIds.has(b.id)) continue;
       state.knownBookingIds.add(b.id);
       if (Core && typeof Core.isBookingCancelled === "function" && Core.isBookingCancelled(b)) continue;
-      const chObj = channels.find((c) => c.key === b.channelKey);
-      const chLabel = (chObj && chObj.label) || b.sourceName || "Nền tảng liên kết";
-      pushNotification({
-        id: `bk_${b.id}`,
-        kind: "booking",
-        channelKey: b.channelKey || "other",
-        channelLabel: chLabel,
-        title: `📥 Booking mới [${chLabel}]: ${b.guestName || "Khách"}`,
-        body: `P.${b.roomId} • ${formatDateVN(b.checkin)} → ${formatDateVN(b.checkout)} • ${formatVND(b.totalAmount)}${b.bookingCode ? ` • Mã ${b.bookingCode}` : ""}`,
-        refType: "booking",
-        refId: b.id,
-        createdAt: b.createdAt || new Date().toISOString()
-      }, { notifyOS: true, chime: true });
+      unseenBookings.push(b);
+    }
+
+    // Guard: if >= 6 unseen bookings arrive in a single snapshot (e.g. cloud re-login / JSON restore),
+    // seed silently instead of flooding 60 stale alerts when opening the app!
+    const isBulkHydrate = unseenBookings.length >= 6;
+    const channels = (Core && Core.CHANNELS) || [];
+    if (!isBulkHydrate) {
+      for (let i = 0; i < unseenBookings.length; i++) {
+        const b = unseenBookings[i];
+        const chObj = channels.find((c) => c.key === b.channelKey);
+        const chLabel = (chObj && chObj.label) || b.sourceName || "Nền tảng liên kết";
+        pushNotification({
+          id: `bk_${b.id}`,
+          kind: "booking",
+          channelKey: b.channelKey || "other",
+          channelLabel: chLabel,
+          title: `📥 Booking mới [${chLabel}]: ${b.guestName || "Khách"}`,
+          body: `P.${b.roomId} • ${formatDateVN(b.checkin)} → ${formatDateVN(b.checkout)} • ${formatVND(b.totalAmount)}${b.bookingCode ? ` • Mã ${b.bookingCode}` : ""}`,
+          refType: "booking",
+          refId: b.id,
+          createdAt: b.createdAt || new Date().toISOString()
+        }, { notifyOS: true, chime: true });
+      }
     }
 
     for (let i = 0; i < holds.length; i++) {
@@ -746,19 +828,21 @@
 
     const pcBadge = $("notif-count-badge");
     const mBadge = $("m-notif-badge");
+    const mTopBadge = $("m-topbar-notif-badge");
+    const mDrawerBadge = $("m-drawer-notif-badge");
     const pcBtn = $("btn-open-notifications");
     const mBtn = $("m-btn-open-notifications");
+    const mTopBtn = $("m-btn-topbar-notif");
+    const txt = badgeTotal > 99 ? "99+" : String(badgeTotal);
 
-    if (pcBadge) {
-      pcBadge.textContent = badgeTotal > 99 ? "99+" : String(badgeTotal);
-      pcBadge.style.display = badgeTotal > 0 ? "inline-flex" : "none";
-    }
-    if (mBadge) {
-      mBadge.textContent = badgeTotal > 99 ? "99+" : String(badgeTotal);
-      mBadge.style.display = badgeTotal > 0 ? "inline-flex" : "none";
-    }
+    [pcBadge, mBadge, mTopBadge, mDrawerBadge].forEach((b) => {
+      if (!b) return;
+      b.textContent = txt;
+      b.style.display = badgeTotal > 0 ? "inline-flex" : "none";
+    });
     if (pcBtn) pcBtn.classList.toggle("has-unread", badgeTotal > 0);
     if (mBtn) mBtn.classList.toggle("has-unread", badgeTotal > 0);
+    if (mTopBtn) mTopBtn.classList.toggle("has-unread", badgeTotal > 0);
 
     updateAppBadge(badgeTotal);
   }
@@ -783,20 +867,37 @@
     const iosNotInstalled = isIOSDevice() && !isStandalonePwa();
     if (permBar) {
       if (perm === "granted") {
-        const pushBadge = pushState.subscribed
-          ? `<span style="color:#15803d; font-weight:800;">🔒 Push màn hình khóa (APNs/FCM): ĐÃ KẾT NỐI</span>`
-          : `<span style="color:#b45309; font-weight:800;">⏳ Push màn hình khóa: ${escapeHtml(pushState.lastError || "Chưa đăng ký thiết bị")}</span>`;
+        const sh = pushState.serverHealth;
+        const pwaCheck = !iosNotInstalled
+          ? `<span style="color:#15803d;">✅ App cài đúng chuẩn</span>`
+          : `<span style="color:#b45309;">⚠️ iPhone cần mở từ Màn hình chính</span>`;
+        const subCheck = pushState.subscribed
+          ? `<span style="color:#15803d;">✅ Thiết bị đã đăng ký Push</span>`
+          : `<span style="color:#dc2626;">❌ Chưa lưu thiết bị (${escapeHtml(pushState.lastError || "chạy SQL v2.9.1")})</span>`;
+        const srvCheck = !sh
+          ? `<span style="color:#64748b;">⏳ Bấm Kiểm tra máy chủ Push</span>`
+          : sh.ok
+            ? `<span style="color:#15803d;">✅ Máy chủ APNs/FCM OK (${sh.activeManagerDevices || 0} máy Quản lý)</span>`
+            : `<span style="color:#dc2626;">❌ ${escapeHtml(sh.error || "Chưa deploy send-pms-push")}</span>`;
+
         permBar.innerHTML = `
           <div class="notif-perm-row is-granted" style="flex-direction:column; align-items:stretch; gap:8px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span>⚡ <strong>Thông báo tức thì đang BẬT</strong> • ${pushBadge}</span>
+              <span>⚡ <strong>Thông báo màn hình khóa (APNs/FCM)</strong></span>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                ${!pushState.subscribed ? `<button type="button" class="btn btn-sm btn-primary" id="btn-notif-resub-push">📲 Đăng ký màn hình khóa</button>` : ""}
-                <button type="button" class="btn btn-sm btn-primary" id="btn-notif-lockscreen-test" title="Gửi Push thật sau 4 giây — bấm xong tắt màn hình để kiểm tra">🔒 Thử màn hình khóa (4s)</button>
+                ${!pushState.subscribed ? `<button type="button" class="btn btn-sm btn-primary" id="btn-notif-resub-push">📲 Đăng ký máy này</button>` : ""}
+                <button type="button" class="btn btn-sm btn-primary" id="btn-notif-lockscreen-test" title="Gửi Push thật từ máy chủ sau 5 giây — bấm xong tắt màn hình ngay để kiểm tra">🔒 Thử màn hình khóa (5s)</button>
+                <button type="button" class="btn btn-sm" id="btn-notif-check-health">🩺 Kiểm tra đẩy nền</button>
                 <button type="button" class="btn btn-sm" id="btn-notif-sync-now">🔄 Quét ngay</button>
                 <button type="button" class="btn btn-sm" id="btn-notif-toggle-sound">${state.soundEnabled ? "🔊 Chuông: Bật" : "🔇 Chuông: Tắt"}</button>
-                <button type="button" class="btn btn-sm" id="btn-notif-test-push">Thử báo nhanh</button>
               </div>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; font-size:11.5px; line-height:1.45; padding-top:4px; border-top:1px dashed rgba(22,163,74,0.28);">
+              ${pwaCheck}
+              <span>•</span>
+              ${subCheck}
+              <span>•</span>
+              ${srvCheck}
             </div>
             ${iosNotInstalled ? `<div style="font-size:11.5px; color:#92400e;">💡 Trên iPhone: để nhận thông báo khi <strong>tắt màn hình</strong>, hãy mở Safari → Chia sẻ → <strong>Thêm vào Màn hình chính</strong> rồi mở app từ biểu tượng đó.</div>` : ""}
           </div>
@@ -911,8 +1012,11 @@
 
   function bindEvents() {
     document.addEventListener("click", (e) => {
-      if (e.target.closest("#btn-open-notifications") || e.target.closest("#m-btn-open-notifications")) {
+      if (e.target.closest("#btn-open-notifications") || e.target.closest("#m-btn-open-notifications") || e.target.closest("#m-btn-topbar-notif")) {
         openDrawer();
+        if (getNotificationPermission() === "granted") {
+          checkPushServerHealth(true).catch(() => {});
+        }
         return;
       }
       if (e.target.closest("#btn-close-notifications") || e.target === $("pms-notifications-modal")) {
@@ -933,8 +1037,12 @@
         });
         return;
       }
+      if (e.target.closest("#btn-notif-check-health")) {
+        checkPushServerHealth(false);
+        return;
+      }
       if (e.target.closest("#btn-notif-lockscreen-test")) {
-        sendLockScreenTestPush(4000);
+        sendLockScreenTestPush(5000);
         return;
       }
       if (e.target.closest("#btn-notif-test-push")) {
@@ -1059,6 +1167,7 @@
     closeDrawer,
     requestDevicePermission,
     subscribeDeviceToWebPush,
+    checkPushServerHealth,
     sendLockScreenTestPush,
     notifyManagersNewBooking,
     notifyInstantStaffBooking,
@@ -1067,7 +1176,8 @@
     notifyInstantWebsiteHold,
     sweepExpired15mHolds,
     renderLiveHoldBanners,
-    getActiveWebsite15mHolds
+    getActiveWebsite15mHolds,
+    getUnreadCount: () => state.feed.filter((x) => !x.read).length + getActiveWebsite15mHolds().length
   };
 
   if (typeof document !== "undefined") {

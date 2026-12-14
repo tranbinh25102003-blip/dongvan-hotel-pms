@@ -209,20 +209,61 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
+
+    // Health diagnostic check (used by Manager Phone to verify Edge Function + Secrets + active devices)
+    if (body && body.action === "health") {
+      const checkUrl = `${supabaseUrl}/rest/v1/pms_push_subscriptions?active=eq.true&staff_role=in.(super_admin,manager)&select=endpoint,staff_name,staff_role,device_label,updated_at`;
+      const checkRes = await fetch(checkUrl, {
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+      });
+      if (!checkRes.ok) {
+        const errTxt = await checkRes.text().catch(() => "");
+        return new Response(
+          JSON.stringify({ ok: false, vapidConfigured: true, tableReady: false, error: `Bảng pms_push_subscriptions chưa sẵn sàng: ${errTxt.slice(0, 140)}` }),
+          { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+        );
+      }
+      const rows = await checkRes.json().catch(() => []);
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          vapidConfigured: true,
+          tableReady: true,
+          activeManagerDevices: Array.isArray(rows) ? rows.length : 0,
+          devices: Array.isArray(rows)
+            ? rows.map((r: Record<string, string>) => ({
+                staffName: r.staff_name || "",
+                role: r.staff_role || "",
+                device: r.device_label || "",
+                updatedAt: r.updated_at || "",
+              }))
+            : [],
+        }),
+        { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Optional server-side delay (for iPhone lock-screen test: phone locks immediately, server waits & pushes!)
+    const delayMs = Math.min(10000, Math.max(0, Number(body.delayMs) || 0));
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+
     const targetRoles: string[] = Array.isArray(body.targetRoles) && body.targetRoles.length > 0
-      ? body.targetRoles.map((r: unknown) => String(r))
+      ? body.targetRoles.map((r: unknown) => String(r).replace(/[^a-zA-Z0-9_]/g, "")).filter(Boolean)
       : ["super_admin", "manager"];
     const onlyEndpoint = typeof body.onlyEndpoint === "string" ? body.onlyEndpoint.trim() : "";
     const excludeEndpoint = typeof body.excludeEndpoint === "string" ? body.excludeEndpoint.trim() : "";
 
     // Fetch active subscriptions via Service Role REST API
+    // IMPORTANT: Do NOT percent-encode the comma separator inside PostgREST in.(...)
     let queryUrl = `${supabaseUrl}/rest/v1/pms_push_subscriptions?active=eq.true&select=endpoint,p256dh,auth,staff_username,staff_name,staff_role`;
     if (onlyEndpoint) {
       queryUrl += `&endpoint=eq.${encodeURIComponent(onlyEndpoint)}`;
     } else {
-      const roleIn = targetRoles.map((r) => `"${r.replace(/"/g, "")}"`).join(",");
-      queryUrl += `&staff_role=in.(${encodeURIComponent(roleIn)})`;
+      const roleIn = targetRoles.map((r) => encodeURIComponent(r)).join(",");
+      queryUrl += `&staff_role=in.(${roleIn})`;
     }
 
     const subsRes = await fetch(queryUrl, {
@@ -240,7 +281,10 @@ Deno.serve(async (req: Request) => {
     }
 
     const allSubs: PushSubRow[] = await subsRes.json();
-    const subs = allSubs.filter((s) => s && s.endpoint && (!excludeEndpoint || s.endpoint !== excludeEndpoint));
+    let subs = allSubs.filter((s) => s && s.endpoint && (!excludeEndpoint || s.endpoint !== excludeEndpoint));
+    if (subs.length === 0 && allSubs.length > 0 && body.allowSelfFallback) {
+      subs = allSubs.filter((s) => s && s.endpoint);
+    }
 
     if (subs.length === 0) {
       return new Response(

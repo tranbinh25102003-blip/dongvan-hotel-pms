@@ -92,6 +92,7 @@
     filterDrawerOpen: false,
     filters: { search: "", floor: "all", type: "all", view: "all", payment: "all", channel: "all", status: "all" },
     bookingsTabFilter: "all", // all | today | upcoming | debt
+    bookingsStatusFilter: "all", // all | waiting_deposit | deposited | paid_full | overdue_deposit | cancel_dispute
     bookingsSearch: "",
     bookingsChannel: "all",
     savedScrollTop: 0,
@@ -223,14 +224,22 @@
           <div class="m-brand">
             <img src="${escapeHtml(logoSrc)}" alt="Dongvan Ville du H'mong Hotel" class="m-brand-logo" />
             <div class="m-brand-text">
-              <div class="m-brand-title">Dongvan Ville du H'mong</div>
-              <div class="m-brand-sub">26 phòng • Dorm • T5 Buffet</div>
+              <div class="m-brand-title">Dongvan PMS</div>
+              <div id="m-sync-chip" class="m-sync-chip m-sync-inline" role="status" aria-live="polite">
+                <span class="dot"></span>
+                <span id="m-sync-text">Đang kết nối...</span>
+              </div>
             </div>
           </div>
         </div>
-        <div id="m-sync-chip" class="m-sync-chip" role="status" aria-live="polite">
-          <span class="dot"></span>
-          <span id="m-sync-text">Đang kết nối...</span>
+        <div class="m-topbar-right">
+          <button id="m-btn-topbar-notif" class="m-topbar-icon-btn" type="button" aria-label="Thông báo" title="Thông báo &amp; Push màn hình khóa">
+            <span>🔔</span>
+            <span id="m-topbar-notif-badge" class="m-topbar-badge" style="display:none;">0</span>
+          </button>
+          <button id="m-btn-schedule-new-booking" class="m-topbar-cta" type="button" title="Đặt phòng mới nhanh">
+            <span>+ Đặt</span>
+          </button>
         </div>
       </header>
 
@@ -252,45 +261,39 @@
       <main id="m-main" class="m-main">
         <!-- Tab 1: Daily Schedule (Default Screen) -->
         <section id="m-view-schedule" class="m-tab-view active" aria-label="Lịch phòng">
-          <div class="m-schedule-action-bar">
-            <button id="m-btn-schedule-new-booking" class="m-cta-booking" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              <span>Đặt phòng</span>
+          <!-- Compact 1-Row Horizontally Scrollable Native Quick Action Strip -->
+          <div class="m-quick-strip" role="toolbar" aria-label="Thao tác nhanh">
+            <button id="m-btn-open-confirm-hub" class="m-qchip is-primary" type="button" title="Lập Xác nhận đặt phòng, Xem duyệt &amp; Xuất PDF gửi khách">
+              <span>📄 Xác nhận PDF</span>
             </button>
-            <div id="m-schedule-actions-wrap" class="m-actions-dropdown-wrap">
-              <button id="m-btn-schedule-actions" class="m-actions-btn" type="button" aria-haspopup="menu" aria-expanded="false">
-                <span>Thao tác</span>
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            <button id="m-btn-open-room-blocks" class="m-qchip" type="button" title="Giữ / khóa phòng chưa muốn mở bán">
+              <span>🔒 Khóa phòng</span>
+              <span id="m-blocks-count-pill" class="m-holds-badge" style="display:none;">0</span>
+            </button>
+            <button id="m-btn-open-holds" class="m-qchip" type="button" title="Danh sách đoàn chờ cọc">
+              <span>⏳ Chờ cọc</span>
+              <span id="m-holds-badge" class="m-holds-badge" style="display:none;">0</span>
+            </button>
+            <button id="m-btn-open-notifications" class="m-qchip" type="button" title="Trung tâm thông báo &amp; Push màn hình khóa">
+              <span>🔔 Thông báo</span>
+              <span id="m-notif-badge" class="m-holds-badge is-conflict" style="display:none;">0</span>
+            </button>
+            <button id="m-btn-quick-strip-dorm" class="m-qchip" type="button" title="Mở sơ đồ 8 slot Dorm">
+              <span>🛏️ Dorm</span>
+            </button>
+            <div id="m-schedule-actions-wrap" class="m-actions-dropdown-wrap" style="flex-shrink:0;">
+              <button id="m-btn-schedule-actions" class="m-qchip" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span>⋯ Khác</span>
               </button>
               <div id="m-schedule-actions-menu" class="m-actions-popover" role="menu">
                 <button id="m-schedule-export-csv" class="m-actions-popover-item" type="button" role="menuitem">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                  <span>Xuất Excel (CSV)</span>
+                  <span>📊 Xuất Excel (CSV)</span>
                 </button>
                 <button id="m-schedule-day-report" class="m-actions-popover-item" type="button" role="menuitem">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                  <span>Báo cáo ngày</span>
+                  <span>📋 Báo cáo ngày</span>
                 </button>
               </div>
             </div>
-          </div>
-
-          <div style="display:flex; gap:6px; align-items:stretch; flex-wrap:wrap;">
-            <button id="m-btn-open-confirm-hub" class="m-holds-btn m-confirm-hub-btn" style="flex:1.25; padding:8px 6px; font-size:12px;" type="button" title="Lập Xác nhận đặt phòng, xuất PDF gửi Zalo/Email và đồng bộ lên lịch">
-              <span>📄 Xác nhận</span>
-            </button>
-            <button id="m-btn-open-room-blocks" class="m-holds-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Giữ / khóa phòng chưa muốn mở bán">
-              <span>🔒 Khóa</span>
-              <span id="m-blocks-count-pill" class="m-holds-badge" style="display:none;">0</span>
-            </button>
-            <button id="m-btn-open-holds" class="m-holds-btn" style="flex:1; padding:8px 6px; font-size:12px;" type="button" title="Danh sách đoàn chờ cọc">
-              <span>⏳ Cọc</span>
-              <span id="m-holds-badge" class="m-holds-badge" style="display:none;">0</span>
-            </button>
-            <button id="m-btn-open-notifications" class="m-holds-btn m-notif-btn" style="flex:0.9; padding:8px 6px; font-size:12px;" type="button" title="Trung tâm thông báo đặt phòng mới &amp; giữ phòng 15p">
-              <span>🔔</span>
-              <span id="m-notif-badge" class="m-holds-badge is-conflict" style="display:none;">0</span>
-            </button>
           </div>
           <div id="m-web-hold-live-banner" class="web-hold-live-banner is-mobile" style="display:none;" role="status" aria-live="polite"></div>
 
@@ -334,7 +337,7 @@
 
           <!-- Search & Filter Bar -->
           <div class="m-search-row">
-            <input id="m-search-input" class="m-input" type="search" placeholder="Tìm tên khách, SĐT, phòng, mã ĐP..." />
+            <input id="m-search-input" class="m-input" type="search" placeholder="Tìm tên khách, SĐT, phòng, mã DVM..." />
             <button id="m-btn-filter-toggle" class="m-filter-btn" type="button">⚙ Lọc</button>
           </div>
 
@@ -377,22 +380,24 @@
           <!-- 5-Color Status Legend Strip (Mobile) -->
           <div id="m-status-legend-bar" class="status-legend-bar is-mobile" role="group" aria-label="Chú thích màu trạng thái đặt phòng"></div>
 
-          <div id="m-rooms-list" style="display:flex; flex-direction:column; gap:12px;"></div>
+          <div id="m-rooms-list" style="display:flex; flex-direction:column; gap:10px;"></div>
         </section>
 
         <!-- Tab 2: Bookings List -->
         <section id="m-view-bookings" class="m-tab-view" aria-label="Danh sách đơn đặt">
           <div style="display:flex; gap:8px;">
-            <button id="m-btn-quick-new-booking" type="button" class="m-btn m-btn-primary m-btn-block">+ Đặt phòng mới</button>
-            <button id="m-btn-quick-dorm" type="button" class="m-btn">🛏️ Dorm</button>
+            <button id="m-btn-quick-new-booking" type="button" class="m-btn m-btn-primary m-btn-block">+ Đặt phòng</button>
+            <button id="m-btn-bookings-confirm-hub" type="button" class="m-btn m-confirm-hub-btn" style="flex:1; white-space:nowrap;">📄 Xác nhận PDF</button>
+            <button id="m-btn-quick-dorm" type="button" class="m-btn" style="white-space:nowrap;">🛏️ Dorm</button>
           </div>
-          <input id="m-bk-search" class="m-input" type="search" placeholder="Tìm khách, SĐT, mã ĐP, tour, phòng..." />
+          <input id="m-bk-search" class="m-input" type="search" placeholder="Tìm khách, SĐT, mã DVM, tour, phòng..." />
           <div id="m-bk-chips" class="m-chip-wrap">
             <button type="button" class="m-chip active" data-bk-filter="all">Tất cả</button>
             <button type="button" class="m-chip" data-bk-filter="today">Hôm nay</button>
             <button type="button" class="m-chip" data-bk-filter="upcoming">Sắp đến</button>
             <button type="button" class="m-chip" data-bk-filter="debt">Còn nợ</button>
           </div>
+          <div id="m-bk-status-legend" class="status-legend-bar is-mobile" role="group" aria-label="Lọc đơn theo màu trạng thái"></div>
           <select id="m-bk-channel" class="m-select" aria-label="Lọc theo kênh đặt">
             <option value="all">Tất cả nguồn đặt</option>
             ${CHANNELS.map((c) => `<option value="${c.key}">${escapeHtml(c.label)}</option>`).join("")}
@@ -414,6 +419,26 @@
           </div>
 
           <div class="m-menu-list">
+            <button id="m-menu-confirm-hub" type="button" class="m-menu-item">
+              <span>📄 Xác nhận đặt phòng &amp; Xem duyệt PDF<span class="m-menu-sub">Lập phiếu chuẩn mẫu, sinh mã DVM tự động, xem duyệt &amp; xuất PDF gửi Zalo</span></span>
+              <span>›</span>
+            </button>
+            <button id="m-menu-notifications" type="button" class="m-menu-item">
+              <span>🔔 Thông báo màn hình khóa (APNs/FCM)<span class="m-menu-sub">Bật/kiểm tra thông báo đẩy ngay khi tắt màn hình điện thoại</span></span>
+              <span>›</span>
+            </button>
+            <button id="m-menu-room-blocks" type="button" class="m-menu-item">
+              <span>🔒 Giữ / Khóa phòng chưa mở bán<span class="m-menu-sub">Khóa phòng bảo trì/giữ đoàn và tự động ẩn khỏi Website đặt phòng</span></span>
+              <span>›</span>
+            </button>
+            <button id="m-menu-deposit-holds" type="button" class="m-menu-item">
+              <span>⏳ Danh sách đoàn chờ đặt cọc<span class="m-menu-sub">Theo dõi đoàn giữ phòng &amp; khách Website chờ cọc 15 phút</span></span>
+              <span>›</span>
+            </button>
+            <button id="m-menu-website" type="button" class="m-menu-item">
+              <span>🌐 Mở Website đặt phòng khách sạn<span class="m-menu-sub">Xem giao diện đặt phòng trực tiếp của khách hàng</span></span>
+              <span>›</span>
+            </button>
             <button id="m-menu-hk" type="button" class="m-menu-item">
               <span>🧹 Buồng phòng &amp; Sự cố phòng<span class="m-menu-sub">Xem tiến độ dọn, ảnh hoàn tất, giao việc dọn &amp; xử lý sự cố</span></span>
               <span>›</span>
@@ -467,10 +492,13 @@
         </section>
       </main>
 
-      <!-- Bottom Navigation (4 Main Items) -->
+      <!-- Bottom Navigation (5 Native App Items) -->
       <nav class="m-bottom-nav" aria-label="Điều hướng chính">
         <button type="button" class="m-nav-item active" data-m-tab="schedule">
           <span class="m-nav-icon">📅</span><span>Lịch</span>
+        </button>
+        <button type="button" class="m-nav-item" id="m-nav-confirm-hub">
+          <span class="m-nav-icon">📄</span><span>Xác nhận</span>
         </button>
         <button type="button" class="m-nav-item" data-m-tab="bookings">
           <span class="m-nav-icon">📋</span><span>Đơn đặt</span>
@@ -504,8 +532,9 @@
             <h2 id="m-bk-sheet-title" class="m-sheet-title">Đặt phòng mới</h2>
             <div id="m-bk-sheet-sub" class="m-sheet-sub">Phòng 101</div>
           </div>
-          <button id="m-bk-copy" type="button" class="m-btn" style="display:none; padding:0 10px; font-size:12.5px;">📋 Chép</button>
-          <button id="m-bk-delete" type="button" class="m-btn m-btn-danger" style="display:none; padding:0 10px; font-size:13px;">Xóa</button>
+          <button id="m-bk-export-pdf" type="button" class="m-btn m-confirm-hub-btn" style="display:none; padding:0 9px; font-size:12px;" title="Xem duyệt &amp; Xuất phiếu PDF gửi khách">👁 PDF</button>
+          <button id="m-bk-copy" type="button" class="m-btn" style="display:none; padding:0 9px; font-size:12px;">📋</button>
+          <button id="m-bk-delete" type="button" class="m-btn m-btn-danger" style="display:none; padding:0 9px; font-size:12.5px;">Xóa</button>
         </div>
 
         <form id="m-bk-form" class="m-sheet-body" novalidate>
@@ -668,6 +697,9 @@
                 <input id="m-f-cancel-dispute" type="checkbox" />
                 <span><strong>🟣 Hủy vướng quy định KS</strong> <small>(Hiển thị màu tím)</small></span>
               </label>
+              <div id="m-f-cancel-dispute-note-wrap" style="display:none; margin-top:6px;">
+                <input id="m-f-cancel-dispute-note" class="m-input" type="text" placeholder="Lý do vướng quy định hủy phòng..." />
+              </div>
             </div>
             <div class="balance-banner">
               <span>Còn lại chưa thanh toán:</span>
@@ -924,8 +956,11 @@
         <nav id="m-drawer-nav" class="m-drawer-body" aria-label="Danh mục chức năng"></nav>
         <div class="m-drawer-foot">
           <div class="m-drawer-user">
-            <span id="m-drawer-user-name" class="m-drawer-user-name">Tài khoản trực ca</span>
-            <span id="m-drawer-user-role" class="m-drawer-user-role">Lễ tân</span>
+            <div>
+              <span id="m-drawer-user-name" class="m-drawer-user-name">Tài khoản trực ca</span>
+              <span id="m-drawer-user-role" class="m-drawer-user-role" style="display:block;">Lễ tân</span>
+            </div>
+            <span id="m-drawer-ver-pill" class="m-drawer-ver-pill">● v${escapeHtml(Core.APP_VERSION || "2.9.2")}</span>
           </div>
           <div class="m-drawer-foot-actions">
             <button type="button" class="m-drawer-foot-btn" data-install-pms>Cài ứng dụng</button>
@@ -976,29 +1011,63 @@
     const hkIssues = typeof client.getMaintenanceIssues === "function" ? client.getMaintenanceIssues() : [];
     const hkTasksPending = getHousekeepingTasksForDate(hkTasks, getTodayISO()).filter((t) => t.status !== "cleaned").length;
     const hkIssuesPending = hkIssues.filter((i) => i && i.status !== "resolved").length;
+    const activeBlocksCount = typeof client.getRoomBlocks === "function"
+      ? (client.getRoomBlocks() || []).filter((b) => b && b.status !== "released").length
+      : 0;
+    const activeHoldsCount = typeof client.getDepositHolds === "function"
+      ? (client.getDepositHolds() || []).filter((h) => h && h.status === "waiting").length
+      : 0;
+    const notifUnreadCount = window.PMSNotifications && typeof window.PMSNotifications.getUnreadCount === "function"
+      ? window.PMSNotifications.getUnreadCount()
+      : 0;
 
-    navEl.innerHTML = visibleGroups.map((grp) => `
-      <div class="m-drawer-group" data-m-nav-group="${escapeHtml(grp.key)}">
+    // Sync upgraded v2.8–v2.9.2 features into Mobile Drawer (without mutating Core.NAV_CONFIG)
+    const frontDeskExtras = role === "housekeeping" ? [] : [
+      { key: "confirm_hub", label: "Xác nhận đặt phòng & PDF", emoji: "📄" },
+      { key: "room_blocks", label: "Khóa / Giữ phòng chưa bán", emoji: "🔒", badge: activeBlocksCount },
+      { key: "deposit_holds", label: "Đoàn chờ đặt cọc", emoji: "⏳", badge: activeHoldsCount },
+      { key: "notifications", label: "Thông báo & Push khóa máy", emoji: "🔔", badge: notifUnreadCount, badgeId: "m-drawer-notif-badge", warn: true },
+      { key: "website", label: "Website đặt phòng KS", emoji: "🌐" }
+    ];
+
+    navEl.innerHTML = visibleGroups.map((grp) => {
+      const itemsHtml = [];
+      grp.items.forEach((item) => {
+        const isActive = mState.activeNavKey === item.key;
+        const iconSvg = (NAV_ICONS_SVG && NAV_ICONS_SVG[item.icon]) || "";
+        let badgeHtml = "";
+        if (item.key === "groups" && groupsCount > 0) {
+          badgeHtml = `<span class="m-drawer-badge">${groupsCount}</span>`;
+        } else if (item.key === "housekeeping" && hkTasksPending > 0) {
+          badgeHtml = `<span class="m-drawer-badge warn">${hkTasksPending}</span>`;
+        } else if (item.key === "room_issues" && hkIssuesPending > 0) {
+          badgeHtml = `<span class="m-drawer-badge warn">${hkIssuesPending}</span>`;
+        }
+        itemsHtml.push(`<button type="button" class="m-drawer-item ${isActive ? "active" : ""}" data-m-nav-key="${escapeHtml(item.key)}" ${isActive ? 'aria-current="page"' : ""}>
+          <span class="m-drawer-icon">${iconSvg}</span>
+          <span class="m-drawer-label">${escapeHtml(item.label)}</span>
+          ${badgeHtml}
+        </button>`);
+
+        // Insert upgraded Front Desk tools right below "Lịch phòng"
+        if (item.key === "calendar" && frontDeskExtras.length > 0) {
+          frontDeskExtras.forEach((ex) => {
+            const exBadge = ex.badge > 0
+              ? `<span ${ex.badgeId ? `id="${ex.badgeId}"` : ""} class="m-drawer-badge ${ex.warn ? "warn" : ""}">${ex.badge > 99 ? "99+" : ex.badge}</span>`
+              : (ex.badgeId ? `<span id="${ex.badgeId}" class="m-drawer-badge warn" style="display:none;">0</span>` : "");
+            itemsHtml.push(`<button type="button" class="m-drawer-item" data-m-nav-key="${escapeHtml(ex.key)}">
+              <span class="m-drawer-icon" style="font-size:15px;">${ex.emoji}</span>
+              <span class="m-drawer-label">${escapeHtml(ex.label)}</span>
+              ${exBadge}
+            </button>`);
+          });
+        }
+      });
+      return `<div class="m-drawer-group" data-m-nav-group="${escapeHtml(grp.key)}">
         <div class="m-drawer-group-label">${escapeHtml(grp.label)}</div>
-        ${grp.items.map((item) => {
-          const isActive = mState.activeNavKey === item.key;
-          const iconSvg = (NAV_ICONS_SVG && NAV_ICONS_SVG[item.icon]) || "";
-          let badgeHtml = "";
-          if (item.key === "groups" && groupsCount > 0) {
-            badgeHtml = `<span class="m-drawer-badge">${groupsCount}</span>`;
-          } else if (item.key === "housekeeping" && hkTasksPending > 0) {
-            badgeHtml = `<span class="m-drawer-badge warn">${hkTasksPending}</span>`;
-          } else if (item.key === "room_issues" && hkIssuesPending > 0) {
-            badgeHtml = `<span class="m-drawer-badge warn">${hkIssuesPending}</span>`;
-          }
-          return `<button type="button" class="m-drawer-item ${isActive ? "active" : ""}" data-m-nav-key="${escapeHtml(item.key)}" ${isActive ? 'aria-current="page"' : ""}>
-            <span class="m-drawer-icon">${iconSvg}</span>
-            <span class="m-drawer-label">${escapeHtml(item.label)}</span>
-            ${badgeHtml}
-          </button>`;
-        }).join("")}
-      </div>
-    `).join("");
+        ${itemsHtml.join("")}
+      </div>`;
+    }).join("");
 
     const status = client.getStatus ? client.getStatus() : { mode: "local" };
     const staffName = status.user && status.user.staffName ? status.user.staffName : (status.mode === "local" ? "Máy trực ca" : "Tài khoản");
@@ -1011,11 +1080,47 @@
     if ($("m-drawer-logout")) $("m-drawer-logout").style.display = showLogout ? "" : "none";
   }
 
+  function openWebsiteLink() {
+    const webUrl = (window.PMS_SUPABASE_CONFIG && window.PMS_SUPABASE_CONFIG.websiteUrl) || "https://tranbinh25102003-blip.github.io/dongvan-hotel-website/";
+    window.open(webUrl, "_blank", "noopener,noreferrer");
+  }
+
   function handleMobileNavAction(key) {
     mState.activeNavKey = key || "calendar";
     closeMobileNavDrawer();
     if (key === "calendar") {
       switchTab("schedule");
+      return;
+    }
+    if (key === "confirm_hub") {
+      if (window.PMSBookingConfirmUI && typeof window.PMSBookingConfirmUI.openModal === "function") {
+        window.PMSBookingConfirmUI.openModal({ tab: "create" });
+      }
+      return;
+    }
+    if (key === "room_blocks") {
+      if (window.PMSRoomBlocksUI && typeof window.PMSRoomBlocksUI.openModal === "function") {
+        window.PMSRoomBlocksUI.openModal();
+      }
+      return;
+    }
+    if (key === "deposit_holds") {
+      if (window.PMSDepositHoldsUI && typeof window.PMSDepositHoldsUI.openAll === "function") {
+        window.PMSDepositHoldsUI.openAll("waiting");
+      }
+      return;
+    }
+    if (key === "notifications") {
+      if (window.PMSNotifications && typeof window.PMSNotifications.openDrawer === "function") {
+        window.PMSNotifications.openDrawer();
+        if (typeof window.PMSNotifications.checkPushServerHealth === "function") {
+          window.PMSNotifications.checkPushServerHealth(true).catch(() => {});
+        }
+      }
+      return;
+    }
+    if (key === "website") {
+      openWebsiteLink();
       return;
     }
     if (key === "ops24") {
@@ -1390,15 +1495,15 @@
           ${bk.confirmationPdf && bk.confirmationPdf.name ? `<span class="pdf-mini-badge" title="Đã lưu file PDF xác nhận">📄 PDF</span>` : ""}
         </div>
       </div>
-      ${isMultiGroup ? `<div class="m-badges-row"><span class="m-group-pill">👥 Đoàn ${escapeHtml(grp.code)} (${grp.roomCount} phòng)</span></div>` : ""}
+      ${isMultiGroup ? `<div class="m-badges-row"><span class="m-group-pill">👥 Đoàn ${escapeHtml(grp.code)} (${grp.roomCount} phòng)</span></div>` : (bk.bookingCode ? `<div class="m-badges-row"><span class="m-dvm-code-chip">#${escapeHtml(bk.bookingCode)}</span></div>` : "")}
       <div class="m-badges-row">
         <span class="m-channel-tag ch-${escapeHtml(chKey)}">${escapeHtml(bk.sourceName)}</span>
         <span style="font-size:11.5px; color:var(--text-muted);">${formatDateVN(bk.checkin)} → ${formatDateVN(bk.checkout)}</span>
         ${bk.confirmedBy ? `<span style="font-size:11px; color:var(--text-muted);">• XN: ${escapeHtml(bk.confirmedBy)}</span>` : ""}
       </div>
-      <div class="m-pay-row">
+      <div class="m-turn-foot-actions">
         <span class="m-pay-pill ${payStatus}">${payText}</span>
-        ${effRem > 0 ? `<span style="font-size:11px; font-weight:700; color:var(--accent-primary);">Chạm để thu/sửa ›</span>` : ""}
+        <button type="button" class="m-mini-pdf-btn" data-m-pdf-bk="${escapeHtml(bk.id)}" title="Xem duyệt &amp; xuất file PDF gửi khách">👁 Duyệt PDF</button>
       </div>
     </div>`;
   }
@@ -1749,9 +1854,22 @@
 
   function renderBookingsTab() {
     const today = getTodayISO();
+    const todayVN = getVietnamTodayISO();
     const q = mState.bookingsSearch.trim().toLowerCase();
     const groupMap = new Map();
     computeAllBookingGroups(getBookings(), { minRooms: 2 }).forEach((g) => groupMap.set(g.normalizedCode, g));
+
+    const bkLegend = $("m-bk-status-legend");
+    if (bkLegend && Array.isArray(CALENDAR_STATUS_LEGEND)) {
+      bkLegend.innerHTML = CALENDAR_STATUS_LEGEND.map((st) => {
+        const active = mState.bookingsStatusFilter === st.key;
+        const dimmed = mState.bookingsStatusFilter !== "all" && !active;
+        return `<button type="button" class="status-legend-pill ${st.cssClass} ${active ? "active" : ""} ${dimmed ? "dimmed" : ""}" data-m-bk-status="${st.key}">
+          <span class="status-legend-dot" style="background:${st.dotHex};"></span>
+          <span>${escapeHtml(st.shortLabel)}</span>
+        </button>`;
+      }).join("");
+    }
 
     const list = getBookings().filter((bk) => {
       const grp = bk.bookingCode ? groupMap.get(normalizeGroupCode(bk.bookingCode)) : null;
@@ -1759,6 +1877,10 @@
       if (mState.bookingsTabFilter === "today" && !(bookingCoversDate(bk, today) || bk.checkout === today)) return false;
       if (mState.bookingsTabFilter === "upcoming" && bk.checkin <= today) return false;
       if (mState.bookingsTabFilter === "debt" && effRem <= 0) return false;
+      if (mState.bookingsStatusFilter !== "all") {
+        const stKey = getBookingCalendarStatus(bk, grp, todayVN).key;
+        if (stKey !== mState.bookingsStatusFilter) return false;
+      }
       if (mState.bookingsChannel !== "all" && bk.channelKey !== mState.bookingsChannel) return false;
       if (q) {
         const hay = `${bk.guestName} ${bk.phone} ${bk.sourceName} ${bk.tourName || ""} ${bk.bookingCode || ""} ${bk.roomId} ${bk.confirmedBy || ""} ${bk.notes || ""}`.toLowerCase();
@@ -1780,9 +1902,10 @@
             <span style="font-size:11.5px; color:var(--text-muted);">${diffNights(bk.checkin, bk.checkout)} đêm</span>
           </div>
           ${renderTurnCardHtml(bk, "", "", groupMap)}
-          ${effRem > 0 ? `<div class="m-card-actions">
-            <button type="button" class="m-btn m-btn-success m-btn-block" data-m-edit-bk="${escapeHtml(bk.id)}">💰 Thu tiền / Cập nhật</button>
-          </div>` : ""}
+          <div class="m-card-actions">
+            ${effRem > 0 ? `<button type="button" class="m-btn m-btn-success m-btn-block" data-m-edit-bk="${escapeHtml(bk.id)}">💰 Thu tiền / Sửa</button>` : `<button type="button" class="m-btn m-btn-block" data-m-edit-bk="${escapeHtml(bk.id)}">✏️ Chi tiết đơn</button>`}
+            <button type="button" class="m-btn m-confirm-hub-btn" data-m-pdf-bk="${escapeHtml(bk.id)}" style="white-space:nowrap;">👁 Duyệt PDF</button>
+          </div>
         </div>`;
       }).join("");
   }
@@ -2526,12 +2649,15 @@
       $("m-f-paid").value = formatNumberInput(existing.paidAmount);
       if ($("m-f-deposit-due")) $("m-f-deposit-due").value = existing.depositDueDate || "";
       if ($("m-f-cancel-dispute")) $("m-f-cancel-dispute").checked = Boolean(existing.cancelDispute);
+      if ($("m-f-cancel-dispute-note")) $("m-f-cancel-dispute-note").value = existing.cancelDisputeNote || "";
+      if ($("m-f-cancel-dispute-note-wrap")) $("m-f-cancel-dispute-note-wrap").style.display = existing.cancelDispute ? "" : "none";
       $("m-f-merge-bed").checked = Boolean(existing.mergeBed);
       $("m-f-extra-bed").value = String(existing.extraBed || 0);
       setMobileConfirmerSelect($("m-f-confirmed-by"), existing.confirmedBy);
       mState.bookingConfirmationPdf = existing.confirmationPdf ? { ...existing.confirmationPdf } : null;
       syncMobilePdfUI("m-", mState.bookingConfirmationPdf);
       $("m-f-notes").value = existing.notes || "";
+      if ($("m-bk-export-pdf")) $("m-bk-export-pdf").style.display = "inline-flex";
       $("m-bk-delete").style.display = "inline-flex";
       $("m-bk-copy").style.display = "inline-flex";
       $("m-bk-mark-paid").style.display = getRemaining(existing) > 0 ? "inline-flex" : "none";
@@ -2564,12 +2690,15 @@
       $("m-f-paid").value = prefill ? formatNumberInput(prefill.paidAmount) : ((draft && draft.paidAmount) || "");
       if ($("m-f-deposit-due")) $("m-f-deposit-due").value = (draft && draft.depositDueDate) || "";
       if ($("m-f-cancel-dispute")) $("m-f-cancel-dispute").checked = Boolean(draft && draft.cancelDispute);
+      if ($("m-f-cancel-dispute-note")) $("m-f-cancel-dispute-note").value = (draft && draft.cancelDisputeNote) || "";
+      if ($("m-f-cancel-dispute-note-wrap")) $("m-f-cancel-dispute-note-wrap").style.display = (draft && draft.cancelDispute) ? "" : "none";
       $("m-f-merge-bed").checked = Boolean(draft && draft.mergeBed);
       $("m-f-extra-bed").value = String((draft && draft.extraBed) || "0");
       setMobileConfirmerSelect($("m-f-confirmed-by"), (draft && draft.confirmedBy) || "");
       mState.bookingConfirmationPdf = (prefill && prefill.confirmationPdf) ? { ...prefill.confirmationPdf } : null;
       syncMobilePdfUI("m-", mState.bookingConfirmationPdf);
       $("m-f-notes").value = (draft && draft.notes) || "";
+      if ($("m-bk-export-pdf")) $("m-bk-export-pdf").style.display = "none";
       $("m-bk-delete").style.display = "none";
       $("m-bk-copy").style.display = "none";
       $("m-bk-mark-paid").style.display = "none";
@@ -2754,6 +2883,7 @@
         paidAmount: $("m-f-paid").value,
         depositDueDate: ($("m-f-deposit-due") && $("m-f-deposit-due").value) || "",
         cancelDispute: Boolean($("m-f-cancel-dispute") && $("m-f-cancel-dispute").checked),
+        cancelDisputeNote: ($("m-f-cancel-dispute-note") && $("m-f-cancel-dispute-note").value.trim()) || "",
         ...(initialFundId ? { initialFundId, initialPaymentMethod, initialPaymentStage, initialPaymentNote } : {}),
         paymentStatus: mState.bookingPayStatus,
         mergeBed: $("m-f-merge-bed").checked,
@@ -3302,10 +3432,87 @@
       }
     });
 
-    // Bottom nav
+    // Helper: open Mandatory In-App PDF Approval Preview directly for any booking ID on Mobile
+    const openMobileBookingPdfApproval = (bookingId) => {
+      const all = getBookings();
+      const bk = all.find((b) => b && b.id === bookingId);
+      if (!bk) return showMobileToast("Không tìm thấy đơn đặt phòng.");
+      const data = Core.buildBookingConfirmationData(bk, all, { includeGroup: true });
+      if (!data) return;
+      if (window.PMSBookingConfirmUI && typeof window.PMSBookingConfirmUI.openPdfApprovalModal === "function") {
+        window.PMSBookingConfirmUI.openPdfApprovalModal(data);
+      }
+    };
+
+    // Capture 1-tap "👁 Duyệt PDF" button on any Room Card or Bookings Card BEFORE edit-sheet handler
+    $("mobile-shell").addEventListener("click", (e) => {
+      const pdfBtn = e.target.closest("[data-m-pdf-bk]");
+      if (!pdfBtn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openMobileBookingPdfApproval(pdfBtn.dataset.mPdfBk);
+    }, true);
+
+    if ($("m-bk-export-pdf")) {
+      $("m-bk-export-pdf").addEventListener("click", () => {
+        if (mState.editingBookingId) openMobileBookingPdfApproval(mState.editingBookingId);
+      });
+    }
+    if ($("m-f-cancel-dispute")) {
+      $("m-f-cancel-dispute").addEventListener("change", () => {
+        if ($("m-f-cancel-dispute-note-wrap")) {
+          $("m-f-cancel-dispute-note-wrap").style.display = $("m-f-cancel-dispute").checked ? "" : "none";
+        }
+      });
+    }
+    if ($("m-btn-quick-strip-dorm")) {
+      $("m-btn-quick-strip-dorm").addEventListener("click", () => openDormSheet(mState.selectedDate || getTodayISO()));
+    }
+    if ($("m-btn-bookings-confirm-hub")) {
+      $("m-btn-bookings-confirm-hub").addEventListener("click", () => {
+        if (window.PMSBookingConfirmUI && typeof window.PMSBookingConfirmUI.openModal === "function") {
+          window.PMSBookingConfirmUI.openModal({ tab: "create" });
+        }
+      });
+    }
+    if ($("m-bk-status-legend")) {
+      $("m-bk-status-legend").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-m-bk-status]");
+        if (!btn) return;
+        const st = btn.dataset.mBkStatus;
+        mState.bookingsStatusFilter = mState.bookingsStatusFilter === st ? "all" : st;
+        renderBookingsTab();
+      });
+    }
+
+    // Tab 4 "Thêm" upgraded feature shortcuts
+    if ($("m-menu-confirm-hub")) {
+      $("m-menu-confirm-hub").addEventListener("click", () => handleMobileNavAction("confirm_hub"));
+    }
+    if ($("m-menu-notifications")) {
+      $("m-menu-notifications").addEventListener("click", () => handleMobileNavAction("notifications"));
+    }
+    if ($("m-menu-room-blocks")) {
+      $("m-menu-room-blocks").addEventListener("click", () => handleMobileNavAction("room_blocks"));
+    }
+    if ($("m-menu-deposit-holds")) {
+      $("m-menu-deposit-holds").addEventListener("click", () => handleMobileNavAction("deposit_holds"));
+    }
+    if ($("m-menu-website")) {
+      $("m-menu-website").addEventListener("click", () => handleMobileNavAction("website"));
+    }
+
+    // Bottom nav (5 items: Lịch | Xác nhận | Đơn đặt | Báo cáo | Thêm)
     document.querySelectorAll("[data-m-tab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.mTab));
     });
+    if ($("m-nav-confirm-hub")) {
+      $("m-nav-confirm-hub").addEventListener("click", () => {
+        if (window.PMSBookingConfirmUI && typeof window.PMSBookingConfirmUI.openModal === "function") {
+          window.PMSBookingConfirmUI.openModal({ tab: "create" });
+        }
+      });
+    }
 
     // Offline retry & clipboard cancel buttons
     $("m-btn-retry-sync").addEventListener("click", () => client.pullLatest());
